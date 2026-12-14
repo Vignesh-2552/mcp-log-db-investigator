@@ -190,7 +190,7 @@ Every tool that returns rows/log content calls `redact_rows`/`redact_log_event` 
 building its response — do the same in new tools rather than relying on upstream masking.
 Because masking keys on the *output* column name, `validate_sql` rejects a sensitive column
 that would come back under another name (`password_hash AS x`, `upper(token)`, UNION branches,
-column-alias lists: `sensitive_column_renamed`) and whole-row values (`row_to_json(u)`:
+column-alias lists, nested queries, table functions and `VALUES`: `sensitive_column_renamed`) and whole-row values (`row_to_json(u)`:
 `whole_row_reference`). Error `detail` strings are redacted too (`sqlalchemy_error_detail`,
 `aws_error_response`, the NR error paths), since Postgres echoes offending values. Card numbers
 are Luhn-checked so long numeric ids aren't masked. DB cells go through `core/limits.py`'s
@@ -238,7 +238,8 @@ over the query with string literals and comments blanked out (same length, so of
 so `WHERE message LIKE '%update;%'` isn't rejected. `nr_run_nrql_query` also caps the
 `SINCE`/`UNTIL` span at `NR_MAX_WINDOW_HOURS` and injects `SINCE NR_DEFAULT_WINDOW_HOURS hours
 ago` when absent; unparseable `SINCE` forms are rejected (`unsupported_time_range`). Both are
-parenthesis-depth aware (`_enclosing_groups`): every `LIMIT` is clamped (a subquery's
+parenthesis-depth aware (`_enclosing_groups`; a repeated `SINCE`/`UNTIL` in one (sub)query is
+rejected as `duplicate_time_clause`): every `LIMIT` is clamped (a subquery's
 `LIMIT MAX` included), every (sub)query's `SINCE`/`UNTIL` span is capped, and the default
 `SINCE`/outer `LIMIT` go on the top-level query, never into a subquery.
 

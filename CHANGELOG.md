@@ -6,6 +6,27 @@ to PyPI only once, so every release gets a new number.
 
 ## [Unreleased]
 
+### Fixed
+- `validate_sql` closes a redaction bypass through `SELECT *` over a CTE: a sensitive column
+  selected in a CTE could leave under another name via a scalar subquery, `ARRAY(...)`, a table
+  function or a UNION branch (`sensitive_column_renamed`). `parse_error` detail is redacted, and
+  audit arguments mask integer card numbers (epoch timestamps are kept).
+- Redaction no longer masks integer epoch timestamps (e.g. New Relic's 13-digit `timestamp`)
+  that happen to pass the Luhn card check (~10% of values); this dropped events from
+  `trace_request` timelines.
+- `db_sample_rows` now refuses the same system tables as `db_run_query` (`pg_stat_activity`,
+  `pg_shadow`, ...) with `blocked_table`.
+- Sensitive columns can no longer be returned under another name through a subquery, `ARRAY()`,
+  `unnest()`, `VALUES` or a derived table's whole row.
+- NRQL with a repeated `SINCE`/`UNTIL` is rejected (`duplicate_time_clause`).
+- Audit events now redact list and object arguments.
+- `cw_describe_log_fields` caps its example events and response size.
+- A non-JSON reply from New Relic, Linear or Jira returns a structured error.
+- SQL parse errors are redacted in logs.
+
+### Changed
+- Package metadata now lists an author.
+
 ## [0.4.0] - 2026-11-26
 
 ### Fixed

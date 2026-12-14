@@ -11,13 +11,14 @@ from botocore.exceptions import BotoCoreError, ClientError
 from opsinsight.core.config import Settings
 from opsinsight.core.errors import ToolError
 from opsinsight.core.field_heuristics import CORRELATION_ID_RE as _CORRELATION_ID_RE
-from opsinsight.core.limits import fit_rows_to_budget
+from opsinsight.core.limits import fit_rows_to_budget, truncate_cell
 from opsinsight.core.logging_config import get_logger
 from opsinsight.core.redaction import redact_log_event, redact_row
 from opsinsight.core.response_cache import NULL_CACHE, ResponseCache, scope_fingerprint
 from opsinsight.integrations.cloudwatch.client import get_logs_client
 from opsinsight.integrations.cloudwatch.constants import (
     BYTES_SCANNED_SAFETY_MARGIN,
+    EXAMPLE_EVENT_MAX_BYTES,
     FILTER_EVENTS_CAP,
     FILTER_EVENTS_MAX_PAGES,
     RUNNING_STATUSES,
@@ -278,7 +279,9 @@ class CloudWatchLogsService(BaseService):
                         row_count=cluster["row_count"],
                         sample_composition=SampleComposition(**cluster["composition"]),
                         fields=fields,
-                        example_event=redact_log_event(cluster["example_event"], settings),
+                        example_event=truncate_cell(
+                            redact_log_event(cluster["example_event"], settings), EXAMPLE_EVENT_MAX_BYTES
+                        ),
                         correlation_id_candidates=sorted(
                             f for f in cluster["field_counts"] if _CORRELATION_ID_RE.search(f)
                         ),
@@ -304,7 +307,11 @@ class CloudWatchLogsService(BaseService):
             shapes=shapes,
             note=note,
         )
-        return self.ok(result.to_dict(), {"shape_count": len(shapes), "sampled_events": total_events})
+        data = result.to_dict()
+        data["shapes"], budget_meta = self._budget(data["shapes"])
+        return self.ok(
+            data, {"shape_count": len(data["shapes"]), "sampled_events": total_events, **budget_meta}
+        )
 
     def run_insights_query(
         self,

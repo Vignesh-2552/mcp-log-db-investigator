@@ -160,6 +160,12 @@ def test_card_mask_keeps_following_space():
     assert redact_text("user 4111 1111 1111 1111 paid") == "user [REDACTED_CARD] paid"
 
 
+def test_luhn_valid_epoch_millis_in_integer_cell_is_not_masked():
+    # 1786538460000 passes the Luhn check; a New Relic `timestamp` must survive.
+    row = redact_row({"timestamp": 1786538460000}, Settings(pii_redaction=True))
+    assert row == {"timestamp": 1786538460000}
+
+
 def test_card_number_in_integer_cell_is_masked():
     row = redact_row({"card_no": 4111111111111111, "order_id": 5550001234, "big_id": 1234567890123456789},
                      Settings(pii_redaction=True))

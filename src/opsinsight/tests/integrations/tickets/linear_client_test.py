@@ -111,3 +111,12 @@ async def test_list_comments_reports_has_more():
     assert page.has_more is True
     assert page.total is None
     assert page.comments[0].author.display_name == "N"
+
+
+async def test_non_json_response_is_a_structured_error():
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>"))
+    client = LinearClient(Settings(_env_file=None, linear_api_key="k"), transport=transport)
+
+    with pytest.raises(ToolError) as exc:
+        await client.get_issue("ENG-1")
+    assert exc.value.rule == "ticket_api_error"

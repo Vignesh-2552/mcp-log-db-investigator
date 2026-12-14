@@ -26,3 +26,7 @@ FILTER_EVENTS_MAX_PAGES = 10
 # Back-solving a suggested retry window targets this fraction of the byte
 # ceiling, not 100% of it.
 BYTES_SCANNED_SAFETY_MARGIN = 0.8
+
+
+# Cap on the one example event describe_log_fields returns per shape.
+EXAMPLE_EVENT_MAX_BYTES = 4096

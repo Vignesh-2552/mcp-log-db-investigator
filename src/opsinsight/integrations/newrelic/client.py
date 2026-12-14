@@ -41,7 +41,10 @@ async def run_nrql(query: str, settings: Settings | None = None) -> dict:
             },
         )
     response.raise_for_status()
-    payload = response.json()
+    try:
+        payload = response.json()
+    except ValueError as e:
+        raise ToolError(rule="newrelic_api_error", message="New Relic API returned a non-JSON response.") from e
 
     if payload.get("errors"):
         raise ToolError(

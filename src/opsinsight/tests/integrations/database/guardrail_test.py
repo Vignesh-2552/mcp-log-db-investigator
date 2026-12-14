@@ -167,6 +167,13 @@ def test_set_operation_branch_still_checked_for_blocked_functions():
     assert exc.value.rule == "blocked_function"
 
 
+def test_parse_error_detail_is_redacted():
+    with pytest.raises(GuardrailError) as exc:
+        validate_sql("SELECT 'jane@example.com' FROM (", max_rows=500)
+    assert exc.value.rule == "parse_error"
+    assert "jane@example.com" not in (exc.value.detail or "")
+
+
 def test_parse_error_rejected():
     with pytest.raises(GuardrailError) as exc:
         validate_sql("SELEKT * FRM orders", max_rows=500)
@@ -263,3 +270,66 @@ def test_stats_reset_functions_are_blocked(fn):
 @pytest.mark.parametrize("sql", ["SELECT 1; -- trailing note", "SELECT 1; /* note */"])
 def test_trailing_comment_after_semicolon_is_one_statement(sql):
     assert validate_sql(sql, max_rows=500).sql.upper().startswith("SELECT 1")
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT (SELECT password_hash FROM users LIMIT 1) AS x",
+        "SELECT ARRAY(SELECT password_hash FROM users) AS x",
+        "SELECT x FROM unnest(ARRAY(SELECT token FROM users)) AS x",
+        "SELECT x FROM users u, unnest(ARRAY[u.token]) AS x",
+        "SELECT v.* FROM users u, LATERAL (VALUES (u.token)) AS v",
+        "SELECT (SELECT * FROM (SELECT token FROM users) t) AS x",
+        "WITH a AS (SELECT token FROM users) SELECT (SELECT token FROM a) AS x",
+        # `*` over a CTE has no Column node to follow out of the CTE.
+        "WITH t AS (SELECT password_hash FROM users) SELECT (SELECT * FROM t LIMIT 1) AS x",
+        "WITH t AS (SELECT password_hash FROM users) SELECT ARRAY(SELECT * FROM t) AS x",
+        "WITH t AS (SELECT password_hash FROM users) SELECT x FROM unnest(ARRAY(SELECT * FROM t)) AS x",
+        "WITH t AS (SELECT password_hash FROM users), u AS (SELECT * FROM t) SELECT (SELECT * FROM u) AS x",
+        "WITH t AS (SELECT token FROM users) SELECT * FROM t UNION ALL SELECT 'x'",
+    ],
+)
+def test_nested_query_cannot_rename_a_sensitive_column(sql):
+    with pytest.raises(GuardrailError) as exc:
+        validate_sql(sql, max_rows=500)
+    assert exc.value.rule == "sensitive_column_renamed"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT t FROM (SELECT password_hash FROM users) t",
+        "SELECT row_to_json(t) FROM (SELECT password_hash FROM users) t",
+        "SELECT x FROM users u, LATERAL (SELECT u.password_hash) x",
+        "SELECT to_jsonb(x) FROM users u, LATERAL (SELECT u.password_hash) x",
+        "SELECT x FROM LATERAL (SELECT password_hash FROM users) x",
+        "SELECT x FROM users u CROSS JOIN LATERAL (SELECT u.password_hash AS password_hash) AS x",
+    ],
+)
+def test_whole_row_of_a_derived_table_is_rejected(sql):
+    with pytest.raises(GuardrailError) as exc:
+        validate_sql(sql, max_rows=500)
+    assert exc.value.rule == "whole_row_reference"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT id, token FROM (SELECT id, token FROM users) t",
+        "WITH a AS (SELECT token FROM users) SELECT * FROM a",
+        "SELECT (SELECT token FROM users LIMIT 1) AS token",
+        "SELECT id FROM users WHERE token IN (SELECT token FROM sessions)",
+        "SELECT EXISTS (SELECT token FROM users) AS has_token",
+        "SELECT id FROM users u JOIN sessions s ON s.token = u.token",
+        "SELECT u.id FROM users u, LATERAL (SELECT u.token) s",
+        "SELECT count(token) FROM users",
+        "SELECT x FROM unnest(ARRAY[1, 2, 3]) AS x",
+        "SELECT x FROM LATERAL unnest(ARRAY[1, 2]) AS x",
+        "WITH t AS (SELECT password_hash FROM users), u AS (SELECT * FROM t) SELECT * FROM u",
+        "WITH t AS (SELECT password_hash FROM users) SELECT id FROM users WHERE id IN (SELECT 1 FROM t)",
+        "WITH t AS (SELECT id FROM users) SELECT (SELECT * FROM t LIMIT 1) AS x",
+    ],
+)
+def test_nested_query_keeping_names_is_allowed(sql):
+    assert validate_sql(sql, max_rows=500).limit == 500

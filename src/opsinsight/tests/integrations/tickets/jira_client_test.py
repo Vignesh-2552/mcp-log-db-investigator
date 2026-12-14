@@ -125,3 +125,12 @@ async def test_unconfigured_client_refuses_before_any_request():
 def test_base_url_must_be_https():
     with pytest.raises(ValueError, match="https"):
         _settings(jira_base_url="http://acme.atlassian.net")
+
+
+async def test_non_json_response_is_a_structured_error():
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>"))
+    client = JiraClient(Settings(_env_file=None, jira_base_url="https://x.atlassian.net", jira_email="a", jira_api_token="t"), transport=transport)
+
+    with pytest.raises(ToolError) as exc:
+        await client.get_issue("ENG-1")
+    assert exc.value.rule == "ticket_api_error"

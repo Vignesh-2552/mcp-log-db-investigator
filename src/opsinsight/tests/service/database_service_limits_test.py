@@ -139,3 +139,15 @@ async def test_search_fanout_runs_at_most_limit_at_once():
     assert peak == 3
 
 
+@pytest.mark.parametrize("table", ["pg_stat_activity", "pg_catalog.pg_shadow", "PG_AUTHID"])
+async def test_sample_rows_refuses_blocked_system_tables(monkeypatch: pytest.MonkeyPatch, table: str):
+    def no_engine(settings=None):
+        raise AssertionError("a blocked table must be rejected before touching the database")
+
+    monkeypatch.setattr(introspect, "get_engine", no_engine)
+    service = DatabaseService(Settings())
+
+    response = await service.sample_rows(table)
+
+    assert response["ok"] is False
+    assert response["error"]["rule"] == "blocked_table"

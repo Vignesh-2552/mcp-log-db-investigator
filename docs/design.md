@@ -311,7 +311,7 @@ NRQL has no AST parser comparable to sqlglot, so the guardrail is regex-based (`
 - Require a leading `SELECT`.
 - Reject write-ish keywords (`DELETE`, `INSERT`, `UPDATE`, `CREATE`, `DROP`, `ALTER`, `GRANT`, `TRUNCATE`).
 - Inject/clamp `LIMIT` to `NR_MAX_ROWS` (default 500); `LIMIT MAX` is clamped too.
-- Cap the `SINCE`/`UNTIL` span at `NR_MAX_WINDOW_HOURS` (default 7 days) and inject `SINCE NR_DEFAULT_WINDOW_HOURS hours ago` (default 24) when there is no `SINCE`. Supported operands: `<n> <unit> ago`, `now`/`today`/`yesterday`, epoch seconds/millis, quoted ISO dates; anything else is rejected (`unsupported_time_range`).
+- Cap the `SINCE`/`UNTIL` span at `NR_MAX_WINDOW_HOURS` (default 7 days) and inject `SINCE NR_DEFAULT_WINDOW_HOURS hours ago` (default 24) when there is no `SINCE`. Supported operands: `<n> <unit> ago`, `now`/`today`/`yesterday`, epoch seconds/millis, quoted ISO dates; anything else is rejected (`unsupported_time_range`). A second `SINCE` or `UNTIL` in the same (sub)query is rejected (`duplicate_time_clause`).
 
 `trace_request` builds its NRQL from validated parts: `event_type` must be a bare identifier, the attribute name must match `[A-Za-z_][A-Za-z0-9_.]*` (emitted backtick-quoted), and the value is placed in a single-quoted literal with `\`/`'` escaped and newlines rejected. The built query then goes through the same validation/window/LIMIT path as `nr_run_nrql_query`.
 

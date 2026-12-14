@@ -196,3 +196,16 @@ def test_since_after_until_rejected():
 def test_since_inside_string_literal_is_ignored():
     query = "SELECT * FROM Log WHERE message = 'SINCE 30 days ago'"
     assert _window(query) == f"{query} SINCE 24 hours ago"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT * FROM Log SINCE 1 hour ago SINCE 300 days ago",
+        "SELECT * FROM Log SINCE 2 hours ago UNTIL 1 hour ago UNTIL now",
+    ],
+)
+def test_duplicate_time_clause_is_rejected(query):
+    with pytest.raises(NewRelicGuardrailError) as exc:
+        _window(query)
+    assert exc.value.rule == "duplicate_time_clause"

@@ -31,6 +31,19 @@ def sqlalchemy_error_detail(e: SQLAlchemyError) -> str:
     return redact_text(str(orig) if orig is not None else str(e))
 
 
+def check_table_allowed(name: str) -> None:
+    """Refuses a system table by bare name (any schema). Every path that reads
+    a caller-named table must call this, not only the SQL validator."""
+    if name.lower() in BLOCKED_TABLES:
+        logger.warning("SQL validation failed (rule=blocked_table): %s", name)
+        raise GuardrailError(
+            rule="blocked_table",
+            message=f"Blocked system table: {name}.",
+            detail="It exposes credentials, auth config or other sessions' unredacted query text.",
+            allowed=None,
+        )
+
+
 @dataclass
 class ValidatedQuery:
     sql: str
@@ -80,6 +93,98 @@ def _inside(node: exp.Expression, stop: exp.Expression, kinds: tuple[type, ...])
     return False
 
 
+def _is_named_source(node: exp.Expression) -> bool:
+    """Whether a FROM/JOIN source keeps its columns' names: a table or a
+    subquery. Table functions, `unnest(...)` and `VALUES` do not."""
+    while isinstance(node, (exp.Lateral, exp.Subquery)):
+        node = node.this
+    if isinstance(node, exp.Table):
+        return isinstance(node.this, exp.Identifier)
+    return isinstance(node, (exp.Select, exp.SetOperation))
+
+
+def _has_star_projection(select: exp.Select) -> bool:
+    return any(
+        isinstance(e, exp.Star) or (isinstance(e, exp.Column) and isinstance(e.this, exp.Star))
+        for e in select.expressions
+    )
+
+
+def _is_cte_reference(table: exp.Table, names: set[str]) -> bool:
+    return not table.db and table.name.lower() in names
+
+
+def _ctes_exposing_sensitive_columns(tree: exp.Expression) -> set[str]:
+    """CTEs whose output has a sensitive-looking column, directly or through
+    `SELECT *` from another such CTE. Referenced columns are checked on their
+    own; this covers `*`, which has no Column node to follow."""
+    ctes = list(tree.find_all(exp.CTE))
+    exposed = {c.alias.lower() for c in ctes if any(is_sensitive_key(n) for n in c.this.named_selects)}
+    changed = True
+    while changed:
+        changed = False
+        for cte in ctes:
+            name = cte.alias.lower()
+            if name in exposed:
+                continue
+            for select in cte.this.find_all(exp.Select):
+                if _has_star_projection(select) and any(
+                    _is_cte_reference(t, exposed) for t in select.find_all(exp.Table)
+                ):
+                    exposed.add(name)
+                    changed = True
+                    break
+    return exposed
+
+
+def _check_cte_star_exposure(tree: exp.Expression) -> None:
+    """`WITH t AS (SELECT password_hash FROM users) SELECT (SELECT * FROM t) AS x`:
+    the CTE column is only reachable through `*`, so the walk from a Column
+    node never leaves the CTE. Treat each `SELECT *` over such a CTE like the
+    sensitive column itself."""
+    exposed = _ctes_exposing_sensitive_columns(tree)
+    if not exposed:
+        return
+    for table in tree.find_all(exp.Table):
+        if not _is_cte_reference(table, exposed):
+            continue
+        select = table.find_ancestor(exp.Select)
+        if select is None or not _has_star_projection(select):
+            continue
+        if isinstance(select.parent, exp.SetOperation) or _leaves_under_another_name(select):
+            raise GuardrailError(
+                rule="sensitive_column_renamed",
+                message=f"Sensitive column of CTE {table.name!r} would be returned under another name "
+                "through `*`.",
+                detail="Values are masked by column name. Select the CTE's columns by name, or use "
+                "`SELECT * FROM <cte>` as the outermost query (columns keep their names).",
+            )
+
+
+def _leaves_under_another_name(column: exp.Expression) -> bool:
+    """Follows a column's value outward through every enclosing query. True if
+    any level would return it under a name redaction doesn't mask. Stops where
+    the value no longer reaches the output (filters, ordering, COUNT, EXISTS)."""
+    node: exp.Expression = column
+    while node.parent is not None:
+        parent = node.parent
+        if isinstance(node, (exp.Where, exp.Having, exp.Group, exp.Ordered, exp.Count, exp.Exists)):
+            return False
+        if isinstance(parent, exp.Join) and node.arg_key in ("on", "using"):
+            return False
+        if isinstance(parent, exp.Select) and node.arg_key == "expressions":
+            if not is_sensitive_key(node.alias_or_name):
+                return True
+        elif (
+            isinstance(parent, (exp.From, exp.Join))
+            and node.arg_key == "this"
+            and not _is_named_source(node)
+        ):
+            return True
+        node = parent
+    return False
+
+
 def _check_projection_redaction(tree: exp.Expression) -> None:
     """Redaction masks values by *output column name*, so a sensitive column
     must not reach the result under a name that doesn't look sensitive:
@@ -89,6 +194,10 @@ def _check_projection_redaction(tree: exp.Expression) -> None:
     masked individually. Selecting the column under its own (or another
     sensitive-looking) name is fine: it comes back masked."""
     table_names = {t.alias_or_name.lower() for t in tree.find_all(exp.Table)}
+    # Derived tables too: `SELECT t FROM (SELECT ...) t` is also a whole row.
+    # A LATERAL subquery carries its alias on the Lateral node, not the Subquery.
+    table_names |= {n.alias.lower() for n in tree.find_all(exp.Subquery) if n.alias}
+    table_names |= {n.alias.lower() for n in tree.find_all(exp.Lateral) if n.alias and isinstance(n.this, exp.Subquery)}
     renames_columns = any(a.columns for a in tree.find_all(exp.TableAlias))
     has_set_operation = any(True for _ in tree.find_all(exp.SetOperation))
 
@@ -111,19 +220,19 @@ def _check_projection_redaction(tree: exp.Expression) -> None:
 
     for column in tree.find_all(exp.Column):
         projection = _projection_of(column)
-        if projection is None:
-            continue
         name = column.name.lower()
-        if not column.table and name in table_names:
+        if projection is not None and not column.table and name in table_names:
             raise GuardrailError(
                 rule="whole_row_reference",
                 message=f"Whole-row reference to {column.name!r} is not allowed.",
                 detail="Row values can't be PII-masked field by field. Select the columns you need "
                 "(or `alias.*`) instead.",
             )
-        if not is_sensitive_key(name) or _inside(column, projection, (exp.Count,)):
+        if not is_sensitive_key(name):
             continue
-        if has_set_operation or renames_columns or not is_sensitive_key(projection.alias_or_name):
+        if projection is not None and _inside(column, projection, (exp.Count,)):
+            continue
+        if (projection is not None and (has_set_operation or renames_columns)) or _leaves_under_another_name(column):
             raise GuardrailError(
                 rule="sensitive_column_renamed",
                 message=f"Sensitive column {column.name!r} would be returned under another name.",
@@ -179,8 +288,8 @@ def validate_sql(
             s for s in sqlglot.parse(sql, read=DIALECT) if s is not None and not isinstance(s, exp.Semicolon)
         ]
     except Exception as e:
-        logger.warning("SQL validation failed (rule=parse_error): %s", e)
-        raise GuardrailError(rule="parse_error", message="Could not parse SQL.", detail=str(e)) from e
+        logger.warning("SQL validation failed (rule=parse_error): %s", redact_text(str(e)))
+        raise GuardrailError(rule="parse_error", message="Could not parse SQL.", detail=redact_text(str(e))) from e
 
     if len(statements) == 0:
         logger.warning("SQL validation failed: No statement found")
@@ -228,17 +337,11 @@ def validate_sql(
     for table in tree.find_all(exp.Table):
         if not table.db and table.name.lower() in cte_aliases:
             continue
-        if table.name.lower() in BLOCKED_TABLES:
-            logger.warning("SQL validation failed (rule=blocked_table): %s", table.name)
-            raise GuardrailError(
-                rule="blocked_table",
-                message=f"Blocked system table: {table.name}.",
-                detail="It exposes credentials, auth config or other sessions' unredacted query text.",
-                allowed=None,
-            )
+        check_table_allowed(table.name)
         referenced_tables.append(_table_name(table))
 
     _check_projection_redaction(tree)
+    _check_cte_star_exposure(tree)
 
     tree, limit = clamp_and_inject_limit(tree, max_rows, requested_limit)
 

@@ -151,14 +151,23 @@ def _redact_mapping(value: Mapping[Any, Any]) -> dict[Any, Any]:
     return redacted
 
 
+def redact_int(value: int) -> int | str:
+    """Masks an integer that is a card number stored in a numeric column. Only
+    the Luhn-checked card rule applies: phone/Aadhaar patterns would mask
+    ordinary bigint ids."""
+    digits = str(abs(value))
+    if value > 0 and _PROTECTED_RE.fullmatch(digits):
+        # Epoch millis/micros (e.g. New Relic `timestamp`): a 13-digit one
+        # is Luhn-valid ~10% of the time; strings already protect these.
+        return value
+    return "[REDACTED_CARD]" if 13 <= len(digits) <= 19 and luhn_valid(digits) else value
+
+
 def _redact_value(value: Any) -> Any:
     if isinstance(value, str):
         return redact_text(value)
     if isinstance(value, int) and not isinstance(value, bool):
-        # A card number stored in a numeric column. Only the Luhn-checked card
-        # rule applies: phone/Aadhaar patterns would mask ordinary bigint ids.
-        digits = str(abs(value))
-        return "[REDACTED_CARD]" if 13 <= len(digits) <= 19 and luhn_valid(digits) else value
+        return redact_int(value)
     if isinstance(value, Mapping):
         return _redact_mapping(value)
     if isinstance(value, list):
