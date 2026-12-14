@@ -170,3 +170,17 @@ def test_card_number_in_integer_cell_is_masked():
     row = redact_row({"card_no": 4111111111111111, "order_id": 5550001234, "big_id": 1234567890123456789},
                      Settings(pii_redaction=True))
     assert row == {"card_no": "[REDACTED_CARD]", "order_id": 5550001234, "big_id": 1234567890123456789}
+
+
+def test_redact_text_long_word_runs_avoid_redos():
+    import time
+
+    for payload in ("a" * 40000, "ab-" * 13000):
+        start = time.monotonic()
+        assert redact_text(payload) == payload
+        elapsed = time.monotonic() - start
+        assert elapsed < 1.0, f"redact_text took {elapsed:.2f}s on {len(payload)} chars"
+
+    assert redact_text("db_password=x") == "db_password=[REDACTED_SECRET]"
+    assert redact_text('"api_key": "x"') == '"api_key": "[REDACTED_SECRET]"'
+    assert redact_text("Authorization: Bearer tok_12345678") == "Authorization: [REDACTED_SECRET]"

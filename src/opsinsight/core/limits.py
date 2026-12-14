@@ -27,6 +27,11 @@ def truncate_row_cells(row: dict[str, Any], max_bytes: int) -> dict[str, Any]:
     return {col: truncate_cell(val, max_bytes) for col, val in row.items()}
 
 
+def capped_row_byte_size(row: dict[str, Any], max_cell_bytes: int) -> int:
+    """JSON-serialized byte size of a single row after per-cell truncation."""
+    return len(json.dumps(truncate_row_cells(row, max_cell_bytes), default=str).encode("utf-8")) + 1
+
+
 def fit_rows_to_budget(rows: list[dict[str, Any]], max_bytes: int) -> tuple[list[dict[str, Any]], bool, int]:
     """Keeps leading rows while their JSON-serialized size fits in max_bytes.
     Returns (kept_rows, truncated, bytes_used). Sizes are measured the way

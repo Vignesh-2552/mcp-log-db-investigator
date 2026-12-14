@@ -1,15 +1,18 @@
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from opsinsight.core.app import mcp
 from opsinsight.core.container import get_container
+from opsinsight.integrations.tickets.guardrail import MAX_JQL_CHARS, MAX_QUERY_CHARS
 
 
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True})
 async def ticket_search_issues(
-    query: str | None = None,
+    query: Annotated[str | None, Field(max_length=MAX_QUERY_CHARS)] = None,
     provider: Literal["linear", "jira"] | None = None,
-    limit: int = 20,
-    jql: str | None = None,
+    limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    jql: Annotated[str | None, Field(max_length=MAX_JQL_CHARS)] = None,
 ) -> dict:
     """Find Linear or Jira tickets when you don't have the id: pass a few words from
     the title or description in `query` (plain text, max 200 characters). For Jira

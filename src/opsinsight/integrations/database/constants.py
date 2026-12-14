@@ -53,15 +53,20 @@ DANGEROUS_FUNCTIONS = {
     "schema_to_xml",
     "schema_to_xmlschema",
     "schema_to_xml_and_xmlschema",
+    # Runs an inner SQL string or exposes config/settings via SRF.
+    "ts_stat",
+    "pg_show_all_file_settings",
 }
 
 # Whole function families, by name prefix: dblink* opens a separate
 # connection that is NOT read-only (dblink_exec can run DDL/DML); pg_sleep*
 # and advisory locks tie up connections (session-level advisory locks survive
 # the transaction rollback and stay held on the pooled connection); the rest
-# touch the server filesystem, large objects, replication or WAL.
+# touch the server filesystem, large objects, replication, WAL, or serialize
+# an entire table into one XML cell (bypassing column-level redaction).
 DANGEROUS_FUNCTION_PREFIXES = (
     "dblink",
+    "table_to_xml",
     "pg_sleep",
     "pg_advisory",
     "pg_try_advisory",
@@ -77,9 +82,11 @@ DANGEROUS_FUNCTION_PREFIXES = (
     "pg_backup_",
     "pg_start_backup",
     "pg_stop_backup",
-    # Wipe cumulative statistics other operators rely on.
+    # Wipe cumulative statistics other operators rely on, or read blocked
+    # stat/activity catalogs via function form.
     "pg_stat_reset",
-    "pg_stat_statements_reset",
+    "pg_stat_get_",
+    "pg_stat_statements",
 )
 
 # System catalogs/views refused by bare name (any schema): password hashes,
@@ -96,6 +103,9 @@ BLOCKED_TABLES = frozenset(
         "pg_file_settings",
         "pg_stat_activity",
         "pg_stat_statements",
+        "pg_stat_replication",
+        "pg_subscription",
+        "pg_largeobject",
     }
 )
 

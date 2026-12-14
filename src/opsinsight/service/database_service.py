@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from opsinsight.core.config import Settings
 from opsinsight.core.errors import ToolError
 from opsinsight.core.limits import (
+    capped_row_byte_size,
     fit_rows_to_budget,
     rows_from_result,
     truncate_row_cells,
@@ -28,6 +29,8 @@ from opsinsight.service.base import BaseService
 from opsinsight.service.ports import DatabaseCatalog, EngineFactory
 
 logger = get_logger("database.service")
+
+_FETCH_BATCH_SIZE = 50
 
 _TRUNCATION_HINT = (
     "Select fewer columns, aggregate (COUNT/GROUP BY), or add a more selective WHERE/LIMIT "
@@ -87,6 +90,26 @@ class DatabaseService(BaseService):
         """Truncates oversized cells, then keeps the rows that fit `budget` bytes."""
         cells_capped = [truncate_row_cells(row, self.settings.db_max_cell_bytes) for row in rows]
         return fit_rows_to_budget(cells_capped, budget)
+
+    def _fetch_within_budget(self, result: Any) -> tuple[list[str], list[dict[str, Any]], bool]:
+        """Reads result batches via fetchmany and stops once the capped byte
+        budget is exceeded, avoiding buffering huge unreturned tail rows."""
+        raw_columns = list(result.keys())
+        columns: list[str] = []
+        rows: list[dict[str, Any]] = []
+        used_bytes = 0
+        budget = self.settings.db_max_response_bytes
+        max_cell = self.settings.db_max_cell_bytes
+        while True:
+            batch = result.fetchmany(_FETCH_BATCH_SIZE)
+            if not batch:
+                return columns or rows_from_result(raw_columns, ())[0], rows, False
+            columns, batch_rows = rows_from_result(raw_columns, batch)
+            for row in batch_rows:
+                rows.append(row)
+                used_bytes += capped_row_byte_size(row, max_cell)
+            if used_bytes > budget:
+                return columns, rows, True
 
     def _truncation_meta(self, returned: int, fetched: int) -> dict:
         return {
@@ -182,7 +205,7 @@ class DatabaseService(BaseService):
                 started = time.perf_counter()
                 async with self._engine_factory(self.settings).connect() as conn:
                     result = await conn.execute(text(validated.sql))
-                    columns, rows = rows_from_result(list(result.keys()), result.fetchall())
+                    columns, rows, stopped_early = self._fetch_within_budget(result)
                 elapsed_ms = (time.perf_counter() - started) * 1000
             logger.info("Executed db_run_query: %d rows returned in %.2f ms", len(rows), elapsed_ms)
         except ToolError as e:
@@ -193,6 +216,7 @@ class DatabaseService(BaseService):
         fetched = len(rows)
         rows = redact_rows(rows, self.settings)
         rows, truncated, _ = self._cap_rows(rows, self.settings.db_max_response_bytes)
+        truncated = truncated or stopped_early
         meta: dict = {"row_count": len(rows), "truncated": truncated}
         if truncated:
             meta.update(self._truncation_meta(len(rows), fetched))

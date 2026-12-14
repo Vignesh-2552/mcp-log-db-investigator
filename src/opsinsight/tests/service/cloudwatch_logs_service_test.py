@@ -372,3 +372,41 @@ def test_describe_log_fields_caps_the_example_event():
 
     assert len(response["data"]["shapes"][0]["example_event"]) < 4200
     assert response["meta"]["truncated"] is False
+
+
+def test_run_insights_query_stops_query_on_poll_boto_error():
+    from botocore.exceptions import ClientError
+
+    poll_error = ClientError({"Error": {"Code": "ThrottlingException", "Message": "Rate exceeded"}}, "GetQueryResults")
+    stop_error = ClientError({"Error": {"Code": "InvalidParameterException", "Message": "Already stopped"}}, "StopQuery")
+
+    class FakeLogs:
+        def __init__(self, fail_stop: bool = False):
+            self.stopped: list[str] = []
+            self._fail_stop = fail_stop
+
+        def start_query(self, **kwargs):
+            return {"queryId": "qid-err-1"}
+
+        def get_query_results(self, **kwargs):
+            raise poll_error
+
+        def stop_query(self, **kwargs):
+            self.stopped.append(kwargs["queryId"])
+            if self._fail_stop:
+                raise stop_error
+
+    client = FakeLogs()
+    resp = _service_with_logs_client(client).run_insights_query([LOG_GROUP], "fields @message", "", "", 200, False)
+    assert resp["ok"] is False
+    assert resp["error"]["rule"] == "aws_error"
+    assert "ThrottlingException" in resp["error"]["detail"]
+    assert client.stopped == ["qid-err-1"]
+
+    failing_stop_client = FakeLogs(fail_stop=True)
+    resp2 = _service_with_logs_client(failing_stop_client).run_insights_query(
+        [LOG_GROUP], "fields @message", "", "", 200, False
+    )
+    assert resp2["ok"] is False
+    assert "ThrottlingException" in resp2["error"]["detail"]
+    assert failing_stop_client.stopped == ["qid-err-1"]

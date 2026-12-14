@@ -118,6 +118,30 @@ async def test_audit_arguments_are_truncated_and_cannot_inject_lines(audit_event
     assert not any(e.get("event") == "forged" for e in audit_events)
 
 
+async def test_every_registered_tool_has_read_only_hint():
+    async with Client(mcp) as client:
+        tools = await client.list_tools()
+    missing = [t.name for t in tools if not (t.annotations and t.annotations.read_only_hint is True)]
+    assert missing == []
+
+
+async def test_tool_schema_pins_parameter_bounds():
+    async with Client(mcp) as client:
+        by_name = {t.name: t.input_schema["properties"] for t in await client.list_tools()}
+
+    assert by_name["db_run_query"]["limit"]["minimum"] == 1
+    assert by_name["db_run_query"]["limit"]["maximum"] == 500
+    assert by_name["db_run_query"]["sql"]["maxLength"] == 50_000
+    assert by_name["cw_filter_events"]["minutes"]["minimum"] == 1
+    assert by_name["cw_filter_events"]["minutes"]["maximum"] == 10_080
+    assert by_name["cw_run_insights_query"]["query"]["maxLength"] == 10_000
+    assert by_name["nr_run_nrql_query"]["query"]["maxLength"] == 20_000
+    assert by_name["nr_list_event_types"]["hours"]["minimum"] == 1
+    assert by_name["nr_list_event_types"]["hours"]["maximum"] == 168
+    assert by_name["ticket_search_issues"]["limit"]["minimum"] == 1
+    assert by_name["ticket_search_issues"]["limit"]["maximum"] == 100
+
+
 def test_integer_card_numbers_in_arguments_are_masked_but_epochs_are_kept():
     safe = _safe_args({"ids": [4111111111111111, 1786538460000], "card": 4111111111111111, "limit": 10})
 

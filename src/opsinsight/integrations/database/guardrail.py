@@ -70,7 +70,11 @@ def _function_name(node: exp.Func) -> str:
 
 
 def _is_dangerous_function(name: str) -> bool:
-    return name in DANGEROUS_FUNCTIONS or name.startswith(DANGEROUS_FUNCTION_PREFIXES)
+    return (
+        name in DANGEROUS_FUNCTIONS
+        or name in BLOCKED_TABLES
+        or name.startswith(DANGEROUS_FUNCTION_PREFIXES)
+    )
 
 
 def _projection_of(node: exp.Expression) -> exp.Expression | None:

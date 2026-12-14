@@ -21,12 +21,18 @@ from opsinsight.service.database_service import DatabaseService
 class _Result:
     def __init__(self, columns, rows, scalar=None):
         self._columns, self._rows, self._scalar = columns, rows, scalar
+        self._offset = 0
 
     def keys(self):
         return self._columns
 
     def fetchall(self):
         return self._rows
+
+    def fetchmany(self, size=50):
+        chunk = self._rows[self._offset : self._offset + size]
+        self._offset += len(chunk)
+        return chunk
 
     def scalar(self):
         return self._scalar
@@ -326,3 +332,32 @@ async def test_catalog_metadata_is_cached_but_queries_are_not(engine):
     assert calls == ["public"]
     assert second["meta"]["cache"] == "hit"
     assert len(engine.executed) == 2  # live data always re-queried
+
+
+async def test_run_query_uses_fetchmany_and_stops_early_on_budget(engine):
+    class _StreamingResult:
+        def __init__(self, total_rows: int):
+            self._rows = [("x" * 200,) for _ in range(total_rows)]
+            self._offset = 0
+            self.fetchmany_calls = 0
+
+        def keys(self):
+            return ["note"]
+
+        def fetchall(self):
+            raise AssertionError("fetchall() must not be called")
+
+        def fetchmany(self, size=50):
+            self.fetchmany_calls += 1
+            chunk = self._rows[self._offset : self._offset + size]
+            self._offset += len(chunk)
+            return chunk
+
+    streaming = _StreamingResult(total_rows=200)
+    engine.result = streaming
+
+    result = await _service(engine, db_max_response_bytes=1000).run_query("SELECT note FROM public.t")
+
+    assert result["ok"] is True
+    assert result["meta"]["truncated"] is True
+    assert streaming.fetchmany_calls == 1

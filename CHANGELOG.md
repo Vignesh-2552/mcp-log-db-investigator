@@ -7,6 +7,15 @@ to PyPI only once, so every release gets a new number.
 ## [Unreleased]
 
 ### Fixed
+- Bounded `_SECRET_KEY_RE` prefix and `EMAIL` local/domain lengths in `core/redaction.py` to
+  prevent ReDoS on long word/character runs.
+- Blocked `table_to_xml*` functions, `ts_stat`, `pg_stat_get_*`, `pg_stat_statements*`,
+  `pg_show_all_file_settings`, and function-call forms of `BLOCKED_TABLES` in the SQL guardrail.
+- Added `pg_stat_replication`, `pg_subscription`, and `pg_largeobject` to `BLOCKED_TABLES`.
+- `DatabaseService.run_query` now reads via `fetchmany` with a running capped-byte budget instead
+  of buffering the full result with `fetchall()`, stopping early and setting `meta.truncated`.
+- `CloudWatchLogsService.run_insights_query` now best-effort calls `stop_query` when polling raises
+  a boto `BotoCoreError`/`ClientError`.
 - `validate_sql` closes a redaction bypass through `SELECT *` over a CTE: a sensitive column
   selected in a CTE could leave under another name via a scalar subquery, `ARRAY(...)`, a table
   function or a UNION branch (`sensitive_column_renamed`). `parse_error` detail is redacted, and
@@ -25,6 +34,8 @@ to PyPI only once, so every release gets a new number.
 - SQL parse errors are redacted in logs.
 
 ### Changed
+- All 20 MCP tools now advertise `annotations={"readOnlyHint": True}` and enforce `Field` bounds
+  (ranges and string lengths) in their published JSON schemas.
 - Package metadata now lists an author.
 
 ## [0.4.0] - 2026-11-26
