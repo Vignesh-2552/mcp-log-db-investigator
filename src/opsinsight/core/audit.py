@@ -6,7 +6,6 @@ from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 
 from opsinsight.core.logging_config import get_logger
-
 from opsinsight.core.redaction import is_sensitive_key, redact_text
 
 # Dedicated logger name so operators can route audit events separately
