@@ -195,7 +195,9 @@ def _check_projection_redaction(tree: exp.Expression) -> None:
     sensitive-looking) name is fine: it comes back masked."""
     table_names = {t.alias_or_name.lower() for t in tree.find_all(exp.Table)}
     # Derived tables too: `SELECT t FROM (SELECT ...) t` is also a whole row.
-    table_names |= {s.alias.lower() for s in tree.find_all(exp.Subquery) if s.alias}
+    # A LATERAL subquery carries its alias on the Lateral node, not the Subquery.
+    table_names |= {n.alias.lower() for n in tree.find_all(exp.Subquery) if n.alias}
+    table_names |= {n.alias.lower() for n in tree.find_all(exp.Lateral) if n.alias and isinstance(n.this, exp.Subquery)}
     renames_columns = any(a.columns for a in tree.find_all(exp.TableAlias))
     has_set_operation = any(True for _ in tree.find_all(exp.SetOperation))
 

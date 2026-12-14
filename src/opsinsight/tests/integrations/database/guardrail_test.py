@@ -301,6 +301,10 @@ def test_nested_query_cannot_rename_a_sensitive_column(sql):
     [
         "SELECT t FROM (SELECT password_hash FROM users) t",
         "SELECT row_to_json(t) FROM (SELECT password_hash FROM users) t",
+        "SELECT x FROM users u, LATERAL (SELECT u.password_hash) x",
+        "SELECT to_jsonb(x) FROM users u, LATERAL (SELECT u.password_hash) x",
+        "SELECT x FROM LATERAL (SELECT password_hash FROM users) x",
+        "SELECT x FROM users u CROSS JOIN LATERAL (SELECT u.password_hash AS password_hash) AS x",
     ],
 )
 def test_whole_row_of_a_derived_table_is_rejected(sql):
@@ -321,6 +325,7 @@ def test_whole_row_of_a_derived_table_is_rejected(sql):
         "SELECT u.id FROM users u, LATERAL (SELECT u.token) s",
         "SELECT count(token) FROM users",
         "SELECT x FROM unnest(ARRAY[1, 2, 3]) AS x",
+        "SELECT x FROM LATERAL unnest(ARRAY[1, 2]) AS x",
         "WITH t AS (SELECT password_hash FROM users), u AS (SELECT * FROM t) SELECT * FROM u",
         "WITH t AS (SELECT password_hash FROM users) SELECT id FROM users WHERE id IN (SELECT 1 FROM t)",
         "WITH t AS (SELECT id FROM users) SELECT (SELECT * FROM t LIMIT 1) AS x",
