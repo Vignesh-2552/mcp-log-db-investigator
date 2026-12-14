@@ -6,6 +6,13 @@ to PyPI only once, so every release gets a new number.
 
 ## [Unreleased]
 
+### Fixed
+- `db_sample_rows` now refuses the same system tables as `db_run_query` (`pg_stat_activity`,
+  `pg_shadow`, ...) with `blocked_table`.
+
+### Changed
+- Package metadata now lists an author.
+
 ## [0.4.0] - 2026-11-26
 
 ### Fixed

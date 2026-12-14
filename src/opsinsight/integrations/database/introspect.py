@@ -22,6 +22,7 @@ from opsinsight.integrations.database.constants import (
 )
 from opsinsight.integrations.database.engine import get_engine
 from opsinsight.integrations.database.guardrail import (
+    check_table_allowed,
     sqlalchemy_error_detail,
     validate_sql,
 )
@@ -156,6 +157,7 @@ async def describe_table(table: str, settings: Settings | None = None) -> TableD
 
 async def sample_rows(table: str, limit: int, settings: Settings | None = None) -> SampleRowsResult:
     schema, name = _split_table(table)
+    check_table_allowed(name)
     qualified = _qualify(schema, name)
     settings = settings or get_settings()
     clamped_limit = max(1, min(limit, settings.db_max_rows))

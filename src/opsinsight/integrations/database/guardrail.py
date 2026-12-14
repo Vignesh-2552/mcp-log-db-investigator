@@ -31,6 +31,19 @@ def sqlalchemy_error_detail(e: SQLAlchemyError) -> str:
     return redact_text(str(orig) if orig is not None else str(e))
 
 
+def check_table_allowed(name: str) -> None:
+    """Refuses a system table by bare name (any schema). Every path that reads
+    a caller-named table must call this, not only the SQL validator."""
+    if name.lower() in BLOCKED_TABLES:
+        logger.warning("SQL validation failed (rule=blocked_table): %s", name)
+        raise GuardrailError(
+            rule="blocked_table",
+            message=f"Blocked system table: {name}.",
+            detail="It exposes credentials, auth config or other sessions' unredacted query text.",
+            allowed=None,
+        )
+
+
 @dataclass
 class ValidatedQuery:
     sql: str
@@ -228,14 +241,7 @@ def validate_sql(
     for table in tree.find_all(exp.Table):
         if not table.db and table.name.lower() in cte_aliases:
             continue
-        if table.name.lower() in BLOCKED_TABLES:
-            logger.warning("SQL validation failed (rule=blocked_table): %s", table.name)
-            raise GuardrailError(
-                rule="blocked_table",
-                message=f"Blocked system table: {table.name}.",
-                detail="It exposes credentials, auth config or other sessions' unredacted query text.",
-                allowed=None,
-            )
+        check_table_allowed(table.name)
         referenced_tables.append(_table_name(table))
 
     _check_projection_redaction(tree)
