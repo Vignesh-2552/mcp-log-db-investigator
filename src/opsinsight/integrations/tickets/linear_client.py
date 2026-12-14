@@ -113,7 +113,10 @@ class LinearClient:
             if payload.get("errors"):
                 raise _graphql_error(payload["errors"])
         response.raise_for_status()
-        payload = response.json()
+        try:
+            payload = response.json()
+        except ValueError as e:
+            raise ToolError(rule="ticket_api_error", message="Linear returned a non-JSON response.") from e
         if payload.get("errors"):
             raise _graphql_error(payload["errors"])
         return payload.get("data") or {}

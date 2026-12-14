@@ -9,6 +9,13 @@ to PyPI only once, so every release gets a new number.
 ### Fixed
 - `db_sample_rows` now refuses the same system tables as `db_run_query` (`pg_stat_activity`,
   `pg_shadow`, ...) with `blocked_table`.
+- Sensitive columns can no longer be returned under another name through a subquery, `ARRAY()`,
+  `unnest()`, `VALUES` or a derived table's whole row.
+- NRQL with a repeated `SINCE`/`UNTIL` is rejected (`duplicate_time_clause`).
+- Audit events now redact list and object arguments.
+- `cw_describe_log_fields` caps its example events and response size.
+- A non-JSON reply from New Relic, Linear or Jira returns a structured error.
+- SQL parse errors are redacted in logs.
 
 ### Changed
 - Package metadata now lists an author.

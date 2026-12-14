@@ -357,3 +357,18 @@ def test_filter_events_follows_next_token_past_an_empty_page():
 
     assert result["data"]["event_count"] == 1
     assert client.calls[1]["nextToken"] == "t1"
+
+
+def test_describe_log_fields_caps_the_example_event():
+    class FakeLogs:
+        def filter_log_events(self, **kwargs):
+            return {"events": [{"eventId": "1", "message": json.dumps({"note": "n " * 10_000})}]}
+
+    service = CloudWatchLogsService(
+        get_settings(), logs_client_factory=lambda s: FakeLogs()
+    )
+
+    response = service.describe_log_fields(LOG_GROUP)
+
+    assert len(response["data"]["shapes"][0]["example_event"]) < 4200
+    assert response["meta"]["truncated"] is False

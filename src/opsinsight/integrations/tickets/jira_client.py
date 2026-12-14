@@ -63,7 +63,10 @@ class JiraClient:
         ) as client:
             response = await client.request(method, path, **kwargs)
         response.raise_for_status()
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as e:
+            raise ToolError(rule="ticket_api_error", message="Jira returned a non-JSON response.") from e
 
     def _browse_url(self, key: str) -> str:
         return f"{self._base()}/browse/{key}"

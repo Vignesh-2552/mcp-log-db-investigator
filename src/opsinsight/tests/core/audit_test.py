@@ -8,7 +8,7 @@ from opsinsight import prompts as _prompts  # noqa: F401  (registers prompts)
 from opsinsight import resources as _resources  # noqa: F401  (registers resources)
 from opsinsight import tools as _tools  # noqa: F401  (registers tools)
 from opsinsight.core.app import mcp
-from opsinsight.core.audit import MAX_AUDIT_ARG_CHARS, audit_logger
+from opsinsight.core.audit import MAX_AUDIT_ARG_CHARS, _safe_args, audit_logger
 
 # Every tool this server exposes. A new tool must be reviewed for authorization,
 # redaction and audit before being added here (docs/security-audit.md).
@@ -116,3 +116,12 @@ async def test_audit_arguments_are_truncated_and_cannot_inject_lines(audit_event
     assert "truncated" in event["arguments"]["sql"]
     assert len(event["arguments"]["sql"]) < MAX_AUDIT_ARG_CHARS + 100
     assert not any(e.get("event") == "forged" for e in audit_events)
+
+
+def test_nested_arguments_are_redacted():
+    safe = _safe_args({"dimensions": {"user": "a@b.com", "api_key": "k"}, "log_groups": ["a@b.com"]})
+
+    assert safe == {
+        "dimensions": {"user": "[REDACTED_EMAIL]", "api_key": "[REDACTED]"},
+        "log_groups": ["[REDACTED_EMAIL]"],
+    }

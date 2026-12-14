@@ -221,7 +221,14 @@ def enforce_nrql_window(
     def first_per_group(pattern: re.Pattern[str]) -> dict[int, re.Match[str]]:
         found: dict[int, re.Match[str]] = {}
         for match in pattern.finditer(masked):
-            found.setdefault(groups[match.start()], match)
+            if groups[match.start()] in found:
+                # Only one is span-checked, and New Relic may honour the other.
+                raise NewRelicGuardrailError(
+                    rule="duplicate_time_clause",
+                    message="Only one SINCE and one UNTIL are allowed per (sub)query.",
+                    detail="Remove the extra clause.",
+                )
+            found[groups[match.start()]] = match
         return found
 
     sinces = first_per_group(SINCE_RE)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Self
 from unittest.mock import MagicMock
 
+import pytest
 from pydantic import SecretStr
 
 from opsinsight.core.config import Settings
@@ -26,6 +27,13 @@ from opsinsight.doctor import (
 # ---------------------------------------------------------------------------
 # Helpers to build settings with specific fields
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_settings_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keeps settings exported in the shell out of these tests."""
+    for field in Settings.model_fields:
+        monkeypatch.delenv(field.upper(), raising=False)
 
 
 def _settings(**overrides: Any) -> Settings:

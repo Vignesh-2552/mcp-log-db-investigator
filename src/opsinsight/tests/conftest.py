@@ -67,6 +67,8 @@ def pg_available() -> bool:
     return _postgres_available()
 
 
+# trylast: run after `-m` deselection, so a unit-only run never touches the database.
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if os.environ.get("RUN_INTEGRATION_TESTS"):
         return
