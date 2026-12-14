@@ -7,6 +7,9 @@ to PyPI only once, so every release gets a new number.
 ## [Unreleased]
 
 ### Fixed
+- Redaction no longer masks integer epoch timestamps (e.g. New Relic's 13-digit `timestamp`)
+  that happen to pass the Luhn card check (~10% of values); this dropped events from
+  `trace_request` timelines.
 - `db_sample_rows` now refuses the same system tables as `db_run_query` (`pg_stat_activity`,
   `pg_shadow`, ...) with `blocked_table`.
 - Sensitive columns can no longer be returned under another name through a subquery, `ARRAY()`,

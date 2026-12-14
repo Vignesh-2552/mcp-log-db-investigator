@@ -158,6 +158,10 @@ def _redact_value(value: Any) -> Any:
         # A card number stored in a numeric column. Only the Luhn-checked card
         # rule applies: phone/Aadhaar patterns would mask ordinary bigint ids.
         digits = str(abs(value))
+        if value > 0 and _PROTECTED_RE.fullmatch(digits):
+            # Epoch millis/micros (e.g. New Relic `timestamp`): a 13-digit one
+            # is Luhn-valid ~10% of the time; strings already protect these.
+            return value
         return "[REDACTED_CARD]" if 13 <= len(digits) <= 19 and luhn_valid(digits) else value
     if isinstance(value, Mapping):
         return _redact_mapping(value)
