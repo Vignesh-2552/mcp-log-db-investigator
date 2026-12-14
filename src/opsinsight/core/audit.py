@@ -6,7 +6,7 @@ from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 
 from opsinsight.core.logging_config import get_logger
-from opsinsight.core.redaction import is_sensitive_key, redact_text
+from opsinsight.core.redaction import is_sensitive_key, redact_int, redact_text
 
 # Dedicated logger name so operators can route audit events separately
 # (e.g. a handler on "investigation_server.audit" writing to a SIEM).
@@ -29,6 +29,8 @@ def _safe_value(value: Any) -> Any:
         if len(text) > MAX_AUDIT_ARG_CHARS:
             text = f"{text[:MAX_AUDIT_ARG_CHARS]}...[truncated {len(text)} chars]"
         return text
+    if isinstance(value, int) and not isinstance(value, bool):
+        return redact_int(value)
     if isinstance(value, dict):
         return _safe_args(value)
     if isinstance(value, list):

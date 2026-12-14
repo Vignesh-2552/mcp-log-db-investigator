@@ -7,6 +7,10 @@ to PyPI only once, so every release gets a new number.
 ## [Unreleased]
 
 ### Fixed
+- `validate_sql` closes a redaction bypass through `SELECT *` over a CTE: a sensitive column
+  selected in a CTE could leave under another name via a scalar subquery, `ARRAY(...)`, a table
+  function or a UNION branch (`sensitive_column_renamed`). `parse_error` detail is redacted, and
+  audit arguments mask integer card numbers (epoch timestamps are kept).
 - Redaction no longer masks integer epoch timestamps (e.g. New Relic's 13-digit `timestamp`)
   that happen to pass the Luhn card check (~10% of values); this dropped events from
   `trace_request` timelines.

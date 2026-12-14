@@ -167,6 +167,13 @@ def test_set_operation_branch_still_checked_for_blocked_functions():
     assert exc.value.rule == "blocked_function"
 
 
+def test_parse_error_detail_is_redacted():
+    with pytest.raises(GuardrailError) as exc:
+        validate_sql("SELECT 'jane@example.com' FROM (", max_rows=500)
+    assert exc.value.rule == "parse_error"
+    assert "jane@example.com" not in (exc.value.detail or "")
+
+
 def test_parse_error_rejected():
     with pytest.raises(GuardrailError) as exc:
         validate_sql("SELEKT * FRM orders", max_rows=500)
@@ -275,6 +282,12 @@ def test_trailing_comment_after_semicolon_is_one_statement(sql):
         "SELECT v.* FROM users u, LATERAL (VALUES (u.token)) AS v",
         "SELECT (SELECT * FROM (SELECT token FROM users) t) AS x",
         "WITH a AS (SELECT token FROM users) SELECT (SELECT token FROM a) AS x",
+        # `*` over a CTE has no Column node to follow out of the CTE.
+        "WITH t AS (SELECT password_hash FROM users) SELECT (SELECT * FROM t LIMIT 1) AS x",
+        "WITH t AS (SELECT password_hash FROM users) SELECT ARRAY(SELECT * FROM t) AS x",
+        "WITH t AS (SELECT password_hash FROM users) SELECT x FROM unnest(ARRAY(SELECT * FROM t)) AS x",
+        "WITH t AS (SELECT password_hash FROM users), u AS (SELECT * FROM t) SELECT (SELECT * FROM u) AS x",
+        "WITH t AS (SELECT token FROM users) SELECT * FROM t UNION ALL SELECT 'x'",
     ],
 )
 def test_nested_query_cannot_rename_a_sensitive_column(sql):
@@ -308,6 +321,9 @@ def test_whole_row_of_a_derived_table_is_rejected(sql):
         "SELECT u.id FROM users u, LATERAL (SELECT u.token) s",
         "SELECT count(token) FROM users",
         "SELECT x FROM unnest(ARRAY[1, 2, 3]) AS x",
+        "WITH t AS (SELECT password_hash FROM users), u AS (SELECT * FROM t) SELECT * FROM u",
+        "WITH t AS (SELECT password_hash FROM users) SELECT id FROM users WHERE id IN (SELECT 1 FROM t)",
+        "WITH t AS (SELECT id FROM users) SELECT (SELECT * FROM t LIMIT 1) AS x",
     ],
 )
 def test_nested_query_keeping_names_is_allowed(sql):

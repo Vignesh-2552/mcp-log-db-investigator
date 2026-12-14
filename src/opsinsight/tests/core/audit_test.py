@@ -118,6 +118,12 @@ async def test_audit_arguments_are_truncated_and_cannot_inject_lines(audit_event
     assert not any(e.get("event") == "forged" for e in audit_events)
 
 
+def test_integer_card_numbers_in_arguments_are_masked_but_epochs_are_kept():
+    safe = _safe_args({"ids": [4111111111111111, 1786538460000], "card": 4111111111111111, "limit": 10})
+
+    assert safe == {"ids": ["[REDACTED_CARD]", 1786538460000], "card": "[REDACTED_CARD]", "limit": 10}
+
+
 def test_nested_arguments_are_redacted():
     safe = _safe_args({"dimensions": {"user": "a@b.com", "api_key": "k"}, "log_groups": ["a@b.com"]})
 
