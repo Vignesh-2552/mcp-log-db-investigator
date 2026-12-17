@@ -156,7 +156,7 @@ Input fields:
 | Field | Type | Required | Default | Description |
 |---|---:|---:|---:|---|
 | `table` | `string` | Yes | N/A | Table name to sample. |
-| `limit` | `integer` | No | `5` | Number of rows to return. Clamped by `DB_MAX_ROWS`. |
+| `limit` | `integer` | No | `5` | Number of rows to return. Schema range 1–500; a value outside it is rejected by schema validation (not clamped). `DB_MAX_ROWS` still caps it server-side. |
 
 Success output:
 
@@ -238,7 +238,7 @@ Input fields:
 | Field | Type | Required | Default | Description |
 |---|---:|---:|---:|---|
 | `sql` | `string` | Yes | N/A | A single `SELECT` or `WITH ... SELECT` query. |
-| `limit` | `integer` | No | `200` | Requested row limit. Clamped by `DB_MAX_ROWS`. |
+| `limit` | `integer` | No | `200` | Requested row limit. Schema range 1–500; a value outside it is rejected by schema validation (not clamped). `DB_MAX_ROWS` still caps it server-side. Rows are streamed in small batches and reading stops at `DB_MAX_RESPONSE_BYTES`. |
 
 Success output:
 

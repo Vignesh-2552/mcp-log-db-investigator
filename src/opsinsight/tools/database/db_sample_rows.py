@@ -13,5 +13,6 @@ async def db_sample_rows(
 ) -> dict:
     """Return sample rows from a table (PII-masked) to learn value formats, e.g. status enums.
 
+    `limit` must be 1-500; values outside that range are rejected by schema validation, not clamped.
     Credential and session system tables (pg_shadow, pg_stat_activity, ...) are refused."""
     return await get_container().database_service.sample_rows(table, limit)

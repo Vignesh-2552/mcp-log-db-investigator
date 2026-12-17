@@ -12,5 +12,8 @@ async def db_run_query(
     sql: Annotated[str, Field(min_length=1, max_length=MAX_SQL_CHARS)],
     limit: Annotated[int, Field(ge=1, le=500)] = 200,
 ) -> dict:
-    """Run a read-only SELECT against the replica. Returns rows, columns, row count, and elapsed ms."""
+    """Run a read-only SELECT against the replica. Returns rows, columns, row count, and elapsed ms.
+
+    `limit` must be 1-500; values outside that range are rejected by schema validation, not clamped.
+    """
     return await get_container().database_service.run_query(sql, limit)
