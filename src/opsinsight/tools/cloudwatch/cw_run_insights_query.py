@@ -1,14 +1,19 @@
+from typing import Annotated
+
+from pydantic import Field
+
 from opsinsight.core.app import mcp
 from opsinsight.core.container import get_container
+from opsinsight.integrations.cloudwatch.constants import MAX_INSIGHTS_QUERY_CHARS
 
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True})
 def cw_run_insights_query(
-    log_groups: list[str],
-    query: str,
-    start: str,
-    end: str,
-    limit: int = 100,
+    log_groups: Annotated[list[str], Field(min_length=1, max_length=50)],
+    query: Annotated[str, Field(min_length=1, max_length=MAX_INSIGHTS_QUERY_CHARS)],
+    start: Annotated[str, Field(max_length=64)],
+    end: Annotated[str, Field(max_length=64)],
+    limit: Annotated[int, Field(ge=1, le=10_000)] = 100,
     include_ptr: bool = False,
 ) -> dict:
     """Run a CloudWatch Logs Insights query and wait for results (StartQuery -> poll ->

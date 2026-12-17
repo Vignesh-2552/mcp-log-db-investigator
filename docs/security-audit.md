@@ -13,7 +13,7 @@ but was never read, printed or committed (§5.4).
 
 ## 1. Architecture and MCP attack surface
 
-A FastMCP 4.1.3 server (mcp SDK 2.3.0, Starlette/uvicorn) exposing **16 read-only tools** and
+A FastMCP 4.1.3 server (mcp SDK 2.3.0, Starlette/uvicorn) exposing **20 read-only tools**, each annotated `readOnlyHint`, and
 schema/cookbook **resources**. Requests flow `tools/*` → `service/*` → `integrations/<source>/guardrail.py`
 → client/engine. There are three backends:
 
@@ -103,7 +103,7 @@ Status key: **Confirmed** = reproduced; **Potential** = plausible but not demons
 **F2 — SQL guardrail bypasses** · Confirmed · **Fixed**
 - *Location:* `integrations/database/constants.py`, `guardrail.py`.
 - *Evidence:* the following all passed validation before the fix:
-  - `dblink_exec` / `dblink_send_query`, `query_to_xml`.
+  - `dblink_exec` / `dblink_send_query`, `query_to_xml`, `table_to_xml*` (`table_to_xml`, `table_to_xmlschema`, `table_to_xml_and_xmlschema`; denied by prefix).
   - `pg_sleep_for` / `pg_sleep_until`, `pg_advisory_lock`.
   - `SELECT … INTO`, `FOR UPDATE`.
   - `set_config`, `nextval`.
@@ -216,8 +216,8 @@ predates the audit edits and was left untouched for the owner to review.
 | `uv run ruff check .` | All checks passed |
 | `uv run pytest tests/unit -q` | **216 passed** |
 | `uv run pytest tests/integration -m integration -q` (real Postgres replica) | **5 passed, 1 failed** |
-| Live HTTP checks (real `0.0.0.0` process, tokened) | 401 / 401 / 421 / 200 as expected; 16 tools listed; guardrail rejections returned as structured errors |
-| Live stdio checks | 16 tools; guardrail and audit events confirmed |
+| Live HTTP checks (real `0.0.0.0` process, tokened) | 401 / 401 / 421 / 200 as expected; 16 tools listed at audit time (inventory is now 20); guardrail rejections returned as structured errors |
+| Live stdio checks | 16 tools at audit time; guardrail and audit events confirmed |
 | Docker image | Runs as uid 10001; exits 1 without a token; 401 without a token, 200 with one |
 
 The one integration failure, `test_db_search_by_identifier_finds_order_and_payment`, predates
@@ -313,3 +313,14 @@ Three read-only tools reach Linear (`api.linear.app`) and Jira Cloud (`JIRA_BASE
   is reduced, not removed. Prompts are advice; server-side controls don't depend on the model.
 - **Audit/limits**: tool arguments are redacted in audit events as for other tools; global rate
   limit applies; per-field and per-response byte caps; nothing cached.
+
+## Addendum (2026-12-17): hardening follow-ups
+
+- **Blocked catalogs** (`BLOCKED_TABLES`): `pg_authid`, `pg_shadow`, `pg_user_mapping(s)`,
+  `pg_hba_file_rules`, `pg_ident_file_rules`, `pg_file_settings`, `pg_stat_activity`,
+  `pg_stat_statements`, `pg_stat_replication`, `pg_subscription`, `pg_largeobject`.
+- **Tool inventory:** 20 tools, all annotated `readOnlyHint`; pinned by `core/audit_test.py`.
+- **Bounded fetch:** `db_run_query` executes with `conn.stream` (server-side cursor), reads 50-row
+  batches, redacts then cell-truncates each batch, and stops at `DB_MAX_RESPONSE_BYTES`.
+  A single oversized cell is still read whole by the driver; `statement_timeout` and the
+  DB role remain the backstops for that.

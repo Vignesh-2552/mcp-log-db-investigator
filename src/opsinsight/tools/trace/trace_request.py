@@ -1,21 +1,23 @@
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from opsinsight.core.app import mcp
 from opsinsight.core.container import get_container
 
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True})
 async def trace_request(
-    value: str,
-    start: str | None = None,
-    end: str | None = None,
+    value: Annotated[str, Field(min_length=1, max_length=512)],
+    start: Annotated[str | None, Field(max_length=64)] = None,
+    end: Annotated[str | None, Field(max_length=64)] = None,
     sources: list[Literal["cloudwatch", "newrelic", "db"]] | None = None,
-    cw_log_groups: list[str] | None = None,
-    cw_field: str | None = None,
-    nr_event_type: str | None = None,
-    nr_field: str | None = None,
-    db_id_type: str | None = None,
-    limit: int = 200,
+    cw_log_groups: Annotated[list[str] | None, Field(max_length=50)] = None,
+    cw_field: Annotated[str | None, Field(max_length=256)] = None,
+    nr_event_type: Annotated[str | None, Field(max_length=256)] = None,
+    nr_field: Annotated[str | None, Field(max_length=256)] = None,
+    db_id_type: Annotated[str | None, Field(max_length=128)] = None,
+    limit: Annotated[int, Field(ge=1, le=1000)] = 200,
 ) -> dict:
     """Follow one identifier (request id, order id, email, ...) across CloudWatch,
     New Relic and the database at once and get back ONE merged timeline, sorted

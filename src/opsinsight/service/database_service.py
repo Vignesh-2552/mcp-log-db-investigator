@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from opsinsight.core.config import Settings
 from opsinsight.core.errors import ToolError
 from opsinsight.core.limits import (
+    capped_row_byte_size,
     fit_rows_to_budget,
     rows_from_result,
     truncate_row_cells,
@@ -28,6 +29,8 @@ from opsinsight.service.base import BaseService
 from opsinsight.service.ports import DatabaseCatalog, EngineFactory
 
 logger = get_logger("database.service")
+
+_FETCH_BATCH_SIZE = 50
 
 _TRUNCATION_HINT = (
     "Select fewer columns, aggregate (COUNT/GROUP BY), or add a more selective WHERE/LIMIT "
@@ -87,6 +90,29 @@ class DatabaseService(BaseService):
         """Truncates oversized cells, then keeps the rows that fit `budget` bytes."""
         cells_capped = [truncate_row_cells(row, self.settings.db_max_cell_bytes) for row in rows]
         return fit_rows_to_budget(cells_capped, budget)
+
+    async def _fetch_within_budget(self, result: Any) -> tuple[list[str], list[dict[str, Any]], bool]:
+        """Reads a server-side-cursor result (`conn.stream`) in small batches.
+        Each batch is redacted, then cell-truncated, and the bytes counted are
+        those that will be returned; reading stops once the response budget is
+        reached, so unread rows are never pulled into memory."""
+        raw_columns = list(result.keys())
+        columns = rows_from_result(raw_columns, ())[0]
+        rows: list[dict[str, Any]] = []
+        used_bytes = 0
+        budget = self.settings.db_max_response_bytes
+        while True:
+            batch = await result.fetchmany(_FETCH_BATCH_SIZE)
+            if not batch:
+                return columns, rows, False
+            _, batch_rows = rows_from_result(raw_columns, batch)
+            batch_rows = redact_rows(batch_rows, self.settings)
+            for row in batch_rows:
+                row = truncate_row_cells(row, self.settings.db_max_cell_bytes)
+                used_bytes += capped_row_byte_size(row, self.settings.db_max_cell_bytes)
+                rows.append(row)
+                if used_bytes > budget:
+                    return columns, rows, True
 
     def _truncation_meta(self, returned: int, fetched: int) -> dict:
         return {
@@ -181,8 +207,8 @@ class DatabaseService(BaseService):
             async with self._query_slot():
                 started = time.perf_counter()
                 async with self._engine_factory(self.settings).connect() as conn:
-                    result = await conn.execute(text(validated.sql))
-                    columns, rows = rows_from_result(list(result.keys()), result.fetchall())
+                    result = await conn.stream(text(validated.sql))
+                    columns, rows, stopped_early = await self._fetch_within_budget(result)
                 elapsed_ms = (time.perf_counter() - started) * 1000
             logger.info("Executed db_run_query: %d rows returned in %.2f ms", len(rows), elapsed_ms)
         except ToolError as e:
@@ -191,8 +217,9 @@ class DatabaseService(BaseService):
             return self._sqlalchemy_error_response(e)
 
         fetched = len(rows)
-        rows = redact_rows(rows, self.settings)
-        rows, truncated, _ = self._cap_rows(rows, self.settings.db_max_response_bytes)
+        # Rows are already redacted and cell-truncated by _fetch_within_budget.
+        rows, truncated, _ = fit_rows_to_budget(rows, self.settings.db_max_response_bytes)
+        truncated = truncated or stopped_early
         meta: dict = {"row_count": len(rows), "truncated": truncated}
         if truncated:
             meta.update(self._truncation_meta(len(rows), fetched))

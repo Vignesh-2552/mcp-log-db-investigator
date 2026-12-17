@@ -253,7 +253,18 @@ def test_whole_row_reference_is_rejected(sql):
     assert exc.value.rule == "whole_row_reference"
 
 
-@pytest.mark.parametrize("table", ["pg_shadow", "pg_catalog.pg_authid", "pg_stat_activity", "pg_hba_file_rules"])
+@pytest.mark.parametrize(
+    "table",
+    [
+        "pg_shadow",
+        "pg_catalog.pg_authid",
+        "pg_stat_activity",
+        "pg_hba_file_rules",
+        "pg_stat_replication",
+        "pg_subscription",
+        "pg_largeobject",
+    ],
+)
 def test_sensitive_system_tables_are_blocked(table):
     with pytest.raises(GuardrailError) as exc:
         validate_sql(f"SELECT * FROM {table}", max_rows=500)
@@ -333,3 +344,50 @@ def test_whole_row_of_a_derived_table_is_rejected(sql):
 )
 def test_nested_query_keeping_names_is_allowed(sql):
     assert validate_sql(sql, max_rows=500).limit == 500
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [
+        "table_to_xml('users', true, false, '')",
+        "table_to_xmlschema('users', true, false, '')",
+        "table_to_xml_and_xmlschema('users', true, false, '')",
+    ],
+)
+def test_table_to_xml_functions_are_blocked(fn):
+    with pytest.raises(GuardrailError) as exc:
+        validate_sql(f"SELECT {fn}", max_rows=500)
+    assert exc.value.rule == "blocked_function"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT xmlelement(name user, id) FROM users",
+        "SELECT to_char(created_at, 'YYYY-MM-DD') FROM orders",
+    ],
+)
+def test_benign_xml_and_to_functions_are_allowed(sql):
+    assert validate_sql(sql, max_rows=500).limit == 500
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [
+        "pg_stat_get_activity(NULL)",
+        "pg_stat_statements(true)",
+        "pg_stat_statements_info()",
+        "pg_hba_file_rules()",
+        "pg_show_all_file_settings()",
+        "ts_stat('SELECT password_hash FROM users')",
+    ],
+)
+def test_catalog_functions_and_ts_stat_are_blocked(fn):
+    with pytest.raises(GuardrailError) as exc:
+        validate_sql(f"SELECT * FROM {fn}", max_rows=500)
+    assert exc.value.rule == "blocked_function"
+    assert exc.value.detail
+
+
+def test_user_function_containing_blocked_word_is_allowed():
+    assert validate_sql("SELECT my_ts_stat('ok'), get_pg_stat_statements()", max_rows=500).limit == 500

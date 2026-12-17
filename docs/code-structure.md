@@ -25,6 +25,7 @@ mcp_tool/
 │   ├── design.md          # As-built system design
 │   ├── tool-reference.md  # Every tool: params, response, examples
 │   ├── code-structure.md  # This file
+│   ├── architecture-issues.md  # Open architecture findings and fix order
 │   ├── security-audit.md  # Security review notes
 │   ├── plan/              # Implementation plans for in-progress features
 │   ├── agensi-skill/      # Packaged skill for client-side investigation

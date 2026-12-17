@@ -1,4 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from opsinsight.core.app import mcp
 from opsinsight.core.container import get_container
@@ -6,9 +8,9 @@ from opsinsight.core.container import get_container
 
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True})
 async def ticket_list_comments(
-    ticket_id: str,
+    ticket_id: Annotated[str, Field(min_length=1, max_length=128)],
     provider: Literal["linear", "jira"] | None = None,
-    limit: int | None = None,
+    limit: Annotated[int | None, Field(ge=1, le=100)] = None,
 ) -> dict:
     """List the comments on one Linear or Jira ticket, oldest first, with author
     display name and timestamps. Use it when `ticket_get_issue` reported

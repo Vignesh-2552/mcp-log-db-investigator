@@ -1,4 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from opsinsight.core.app import mcp
 from opsinsight.core.container import get_container
@@ -6,7 +8,7 @@ from opsinsight.core.container import get_container
 
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True})
 async def ticket_get_issue(
-    ticket_id: str,
+    ticket_id: Annotated[str, Field(min_length=1, max_length=128)],
     provider: Literal["linear", "jira"] | None = None,
     include_comments: bool = False,
 ) -> dict:

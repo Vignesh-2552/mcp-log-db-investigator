@@ -1,9 +1,16 @@
+from typing import Annotated
+
+from pydantic import Field
+
 from opsinsight.core.app import mcp
 from opsinsight.core.container import get_container
 
 
-@mcp.tool()
-async def db_search_by_identifier(identifier: str, id_type: str) -> dict:
+@mcp.tool(annotations={"readOnlyHint": True})
+async def db_search_by_identifier(
+    identifier: Annotated[str, Field(min_length=1, max_length=512)],
+    id_type: Annotated[str, Field(min_length=1, max_length=128)],
+) -> dict:
     """Search for rows matching an identifier. `id_type` is any column-name-like
     string (e.g. "order_id", "customer_id", "transaction_id") — resolved
     dynamically against the DB's own catalog, not a fixed list. Searches every

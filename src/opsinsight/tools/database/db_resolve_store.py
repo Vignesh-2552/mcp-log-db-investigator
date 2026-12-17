@@ -1,9 +1,13 @@
+from typing import Annotated
+
+from pydantic import Field
+
 from opsinsight.core.app import mcp
 from opsinsight.core.container import get_container
 
 
-@mcp.tool()
-async def db_resolve_store(name_or_domain: str) -> dict:
+@mcp.tool(annotations={"readOnlyHint": True})
+async def db_resolve_store(name_or_domain: Annotated[str, Field(min_length=1, max_length=512)]) -> dict:
     """Resolve a store name or domain (e.g. "olallawines.com") to its store_id.
     Searches catalog-discovered identifier-like columns (domain, hostname,
     store_name, slug, subdomain — configurable via DB_STORE_IDENTIFIER_COLUMNS)

@@ -6,7 +6,7 @@ from opsinsight.core.config import Settings, get_settings
 
 # Order matters: more specific patterns before more general ones.
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("EMAIL", re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")),
+    ("EMAIL", re.compile(r"(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,253}\.[a-zA-Z]{2,}")),
     # Digit-to-digit, so a trailing separator isn't swallowed; Luhn-checked
     # in redact_text so long numeric ids (snowflakes, epochs) aren't masked.
     ("CARD", re.compile(r"\b\d(?:[ -]?\d){12,18}\b")),
@@ -34,7 +34,7 @@ _PROTECTED_RE = re.compile(
 # the key and lose the value, so the log line stays readable.
 _SECRET_KEY_RE = re.compile(
     r"""(?ix)
-    (?P<key>\b[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|token|private[_-]?key|credential|authorization)s?)
+    (?P<key>\b[\w.-]{0,64}(?:password|passwd|pwd|secret|api[_-]?key|token|private[_-]?key|credential|authorization)s?)
     (?P<sep>["']?\s*[:=]\s*)
     (?P<value>"[^"]*"|'[^']*'|(?:(?:bearer|basic)\s+)?[^\s"',;&}\]]+)
     """

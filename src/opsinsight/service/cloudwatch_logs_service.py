@@ -369,6 +369,7 @@ class CloudWatchLogsService(BaseService):
         stops polling and the query itself (used when a caller times out,
         since the thread running this can't be cancelled)."""
         settings = self.settings
+        client: LogsClient | None = None
         query_id: str | None = None
         bytes_scanned: int | None = None
         start_dt: datetime | None = None
@@ -442,6 +443,8 @@ class CloudWatchLogsService(BaseService):
             response["meta"] = meta
             return response
         except (BotoCoreError, ClientError) as e:
+            if client is not None:
+                self._stop_query(client, query_id)
             return self._aws_error_response(e)
 
         if poll_result["status"] in RUNNING_STATUSES:
