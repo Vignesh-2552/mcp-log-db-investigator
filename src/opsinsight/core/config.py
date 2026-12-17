@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # onto the connection pool.
     db_max_concurrent_queries: int = Field(4, ge=1)
     db_queue_timeout_s: float = Field(5.0, gt=0)
+    # Deprecated and ignored: catalog results are cached by the service
+    # response cache (CACHE_METADATA_TTL_S). Kept so existing .env files load.
     db_schema_cache_ttl_s: int = Field(600, ge=0)
     db_store_identifier_columns: str = "domain,domain_name,hostname,host,store_name,slug,subdomain"
     db_historical_schema_prefixes: str = "migration"

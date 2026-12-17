@@ -20,10 +20,10 @@ EMAIL = "jane.doe@example.com"
 class _LeakyCatalog:
     """Returns raw PII, as a catalog that skipped redact_rows would."""
 
-    async def sample_rows(self, table, limit, settings):
+    async def sample_rows(self, table, limit, settings, engine=None):
         return SampleRowsResult(table=table, columns=["email"], rows=[{"email": EMAIL}], row_count=1)
 
-    async def search_by_identifier(self, identifier, id_type, settings, limit=None):
+    async def search_by_identifier(self, identifier, id_type, settings, limit=None, engine=None):
         match = IdentifierMatch(
             table="public.t", column="c", source_type="live", rows=[{"email": EMAIL}], row_count=1
         )
@@ -32,14 +32,14 @@ class _LeakyCatalog:
             matches=[match], skipped=[], data_freshness_note=None,
         )
 
-    async def resolve_store(self, name, settings):
+    async def resolve_store(self, name, settings, engine=None):
         cand = StoreCandidate("public.stores", "domain", 1, {"id": 1, "email": EMAIL})
         return StoreResolutionResult(
             name_or_domain=name, searched_columns=[], truncated=False, ambiguous=False,
             store_id=1, candidates=[cand], skipped=[], note=None,
         )
 
-    async def describe_table(self, table, settings):
+    async def describe_table(self, table, settings, engine=None):
         col = Column(name="c", type="text", nullable=True, default=f"'{EMAIL}'::text")
         return TableDescription(table=table, columns=[col], primary_key=[], foreign_keys=[], indexes=[])
 

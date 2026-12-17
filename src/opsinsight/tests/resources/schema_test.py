@@ -23,7 +23,7 @@ def _use_catalog(monkeypatch: pytest.MonkeyPatch, **methods) -> None:
 
 
 async def test_schema_all_tables_serializes_models_as_objects(monkeypatch):
-    async def list_tables(_schema, settings=None):
+    async def list_tables(_schema, settings=None, engine=None):
         return [TableSummary(table="public.users", row_estimate=2, comment=None)]
 
     _use_catalog(monkeypatch, list_tables=list_tables)
@@ -34,7 +34,7 @@ async def test_schema_all_tables_serializes_models_as_objects(monkeypatch):
 
 
 async def test_schema_table_detail_serializes_nested_models_as_objects(monkeypatch):
-    async def describe_table(_name, settings=None):
+    async def describe_table(_name, settings=None, engine=None):
         return TableDescription(
             table="public.users",
             columns=[Column(name="id", type="integer", nullable=False, default=None)],
@@ -52,7 +52,7 @@ async def test_schema_table_detail_serializes_nested_models_as_objects(monkeypat
 
 
 async def test_schema_all_tables_returns_structured_error_when_db_fails(monkeypatch):
-    async def list_tables(_schema, settings=None):
+    async def list_tables(_schema, settings=None, engine=None):
         raise OperationalError("SELECT 1", {}, Exception("connection refused"))
 
     _use_catalog(monkeypatch, list_tables=list_tables)

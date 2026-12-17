@@ -3,6 +3,7 @@ slots and bounded search fan-out."""
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,14 +21,14 @@ def _row_bytes(row: dict) -> int:
     return len(json.dumps(row, default=str).encode("utf-8")) + 1
 
 
-async def test_sample_rows_response_is_capped_and_flagged(monkeypatch: pytest.MonkeyPatch):
+async def test_sample_rows_response_is_capped_and_flagged():
     rows = [{"id": i, "payload": "y" * 200} for i in range(50)]
 
-    async def fake_sample_rows(table, limit, settings):
+    async def fake_sample_rows(table, limit, settings, engine=None):
         return SampleRowsResult(table="public.t", columns=["id", "payload"], rows=list(rows), row_count=len(rows))
 
-    monkeypatch.setattr(introspect, "sample_rows", fake_sample_rows)
-    service = DatabaseService(Settings(db_max_response_bytes=2_000))
+    catalog = SimpleNamespace(sample_rows=fake_sample_rows)
+    service = DatabaseService(Settings(db_max_response_bytes=2_000), catalog=catalog)
 
     response = await service.sample_rows("t", 50)
 
@@ -40,12 +41,12 @@ async def test_sample_rows_response_is_capped_and_flagged(monkeypatch: pytest.Mo
     assert sum(_row_bytes(r) for r in returned) <= 2_000
 
 
-async def test_sample_rows_truncates_oversized_cells(monkeypatch: pytest.MonkeyPatch):
-    async def fake_sample_rows(table, limit, settings):
+async def test_sample_rows_truncates_oversized_cells():
+    async def fake_sample_rows(table, limit, settings, engine=None):
         return SampleRowsResult(table="public.t", columns=["doc"], rows=[{"doc": "z" * 10_000}], row_count=1)
 
-    monkeypatch.setattr(introspect, "sample_rows", fake_sample_rows)
-    service = DatabaseService(Settings(db_max_cell_bytes=100))
+    catalog = SimpleNamespace(sample_rows=fake_sample_rows)
+    service = DatabaseService(Settings(db_max_cell_bytes=100), catalog=catalog)
 
     response = await service.sample_rows("t", 1)
 
@@ -53,12 +54,12 @@ async def test_sample_rows_truncates_oversized_cells(monkeypatch: pytest.MonkeyP
     assert response["meta"]["truncated"] is False
 
 
-async def test_search_budget_is_shared_across_matches(monkeypatch: pytest.MonkeyPatch):
+async def test_search_budget_is_shared_across_matches():
     def match(table: str) -> IdentifierMatch:
         rows = [{"id": i, "note": "n" * 100} for i in range(20)]
         return IdentifierMatch(table=table, column="order_id", source_type="live", rows=rows, row_count=len(rows))
 
-    async def fake_search(identifier, id_type, settings, limit=None):
+    async def fake_search(identifier, id_type, settings, limit=None, **_kw):
         return IdentifierSearchResult(
             identifier=identifier,
             id_type=id_type,
@@ -69,9 +70,9 @@ async def test_search_budget_is_shared_across_matches(monkeypatch: pytest.Monkey
             data_freshness_note=None,
         )
 
-    monkeypatch.setattr(introspect, "search_by_identifier", fake_search)
+    catalog = SimpleNamespace(search_by_identifier=fake_search)
     budget = 3_000
-    service = DatabaseService(Settings(db_max_response_bytes=budget))
+    service = DatabaseService(Settings(db_max_response_bytes=budget), catalog=catalog)
 
     response = await service.search_by_identifier("42", "order_id")
 
@@ -86,17 +87,17 @@ async def test_search_budget_is_shared_across_matches(monkeypatch: pytest.Monkey
 # --- DatabaseService: concurrent query slots ---
 
 
-async def test_calls_beyond_concurrency_limit_fail_fast_with_server_busy(monkeypatch: pytest.MonkeyPatch):
+async def test_calls_beyond_concurrency_limit_fail_fast_with_server_busy():
     release = asyncio.Event()
     started = asyncio.Event()
 
-    async def slow_list_tables(schema, settings):
+    async def slow_list_tables(schema, settings, **_kw):
         started.set()
         await release.wait()
         return []
 
-    monkeypatch.setattr(introspect, "list_tables", slow_list_tables)
-    service = DatabaseService(Settings(db_max_concurrent_queries=1, db_queue_timeout_s=0.05))
+    catalog = SimpleNamespace(list_tables=slow_list_tables)
+    service = DatabaseService(Settings(db_max_concurrent_queries=1, db_queue_timeout_s=0.05), catalog=catalog)
 
     first = asyncio.create_task(service.list_tables())
     await started.wait()
@@ -109,14 +110,14 @@ async def test_calls_beyond_concurrency_limit_fail_fast_with_server_busy(monkeyp
     assert done["ok"] is True
 
 
-async def test_slot_is_released_after_an_error(monkeypatch: pytest.MonkeyPatch):
+async def test_slot_is_released_after_an_error():
     from opsinsight.core.errors import GuardrailError
 
-    async def failing(schema, settings):
+    async def failing(schema, settings, **_kw):
         raise GuardrailError(rule="x", message="boom")
 
-    monkeypatch.setattr(introspect, "list_tables", failing)
-    service = DatabaseService(Settings(db_max_concurrent_queries=1, db_queue_timeout_s=0.05))
+    catalog = SimpleNamespace(list_tables=failing)
+    service = DatabaseService(Settings(db_max_concurrent_queries=1, db_queue_timeout_s=0.05), catalog=catalog)
 
     for _ in range(3):  # would hit server_busy on the 2nd call if the slot leaked
         assert (await service.list_tables())["error"]["rule"] == "x"

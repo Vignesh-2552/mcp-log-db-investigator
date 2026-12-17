@@ -88,6 +88,9 @@ class DatabaseService(BaseService):
         finally:
             self._query_slots.release()
 
+    def _engine(self) -> Any:
+        return self._engine_factory(self.settings)
+
     def _cap_rows(self, rows: list[dict[str, Any]], budget: int) -> tuple[list[dict[str, Any]], bool, int]:
         """Truncates oversized cells, then keeps the rows that fit `budget` bytes."""
         cells_capped = [truncate_row_cells(row, self.settings.db_max_cell_bytes) for row in rows]
@@ -152,7 +155,7 @@ class DatabaseService(BaseService):
     async def _list_tables(self, schema: str | None) -> dict:
         try:
             async with self._query_slot():
-                tables = await self._catalog.list_tables(schema, self.settings)
+                tables = await self._catalog.list_tables(schema, self.settings, engine=self._engine())
         except ToolError as e:
             return e.to_response()
         except SQLAlchemyError as e:
@@ -168,7 +171,7 @@ class DatabaseService(BaseService):
     async def _describe_table(self, table: str) -> dict:
         try:
             async with self._query_slot():
-                detail = await self._catalog.describe_table(table, self.settings)
+                detail = await self._catalog.describe_table(table, self.settings, engine=self._engine())
         except ToolError as e:
             return e.to_response()
         except SQLAlchemyError as e:
@@ -183,7 +186,7 @@ class DatabaseService(BaseService):
     async def sample_rows(self, table: str, limit: int = 5) -> dict:
         try:
             async with self._query_slot():
-                result = await self._catalog.sample_rows(table, limit, self.settings)
+                result = await self._catalog.sample_rows(table, limit, self.settings, engine=self._engine())
         except ToolError as e:
             return e.to_response()
         except SQLAlchemyError as e:
@@ -259,7 +262,9 @@ class DatabaseService(BaseService):
         has a timestamp column); defaults to DB_MAX_ROWS."""
         try:
             async with self._query_slot():
-                result = await self._catalog.search_by_identifier(identifier, id_type, self.settings, limit=limit)
+                result = await self._catalog.search_by_identifier(
+                    identifier, id_type, self.settings, limit=limit, engine=self._engine()
+                )
         except ToolError as e:
             return e.to_response()
         except SQLAlchemyError as e:
@@ -284,7 +289,7 @@ class DatabaseService(BaseService):
     async def resolve_store(self, name_or_domain: str) -> dict:
         try:
             async with self._query_slot():
-                result = await self._catalog.resolve_store(name_or_domain, self.settings)
+                result = await self._catalog.resolve_store(name_or_domain, self.settings, engine=self._engine())
         except ToolError as e:
             return e.to_response()
         except SQLAlchemyError as e:

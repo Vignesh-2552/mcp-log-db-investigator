@@ -55,14 +55,26 @@ class DatabaseCatalog(Protocol):
     """Catalog lookups `DatabaseService` needs. The default implementation is
     the `integrations.database.introspect` module."""
 
-    async def list_tables(self, schema: str | None, settings: Settings | None = None) -> list[TableSummary]: ...
-    async def describe_table(self, table: str, settings: Settings | None = None) -> TableDescription: ...
-    async def sample_rows(self, table: str, limit: int, settings: Settings | None = None) -> SampleRowsResult: ...
+    async def list_tables(
+        self, schema: str | None, settings: Settings | None = None, *, engine: AsyncEngine | None = None
+    ) -> list[TableSummary]: ...
+    async def describe_table(
+        self, table: str, settings: Settings | None = None, *, engine: AsyncEngine | None = None
+    ) -> TableDescription: ...
+    async def sample_rows(
+        self, table: str, limit: int, settings: Settings | None = None, *, engine: AsyncEngine | None = None
+    ) -> SampleRowsResult: ...
     async def search_by_identifier(
-        self, identifier: str, id_type: str, settings: Settings | None = None, limit: int | None = None
+        self,
+        identifier: str,
+        id_type: str,
+        settings: Settings | None = None,
+        limit: int | None = None,
+        *,
+        engine: AsyncEngine | None = None,
     ) -> IdentifierSearchResult: ...
     async def resolve_store(
-        self, name_or_domain: str, settings: Settings | None = None
+        self, name_or_domain: str, settings: Settings | None = None, *, engine: AsyncEngine | None = None
     ) -> StoreResolutionResult: ...
 
 

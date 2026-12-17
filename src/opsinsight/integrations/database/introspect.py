@@ -7,10 +7,9 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import DataError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from opsinsight.core.cache import ttl_cache
 from opsinsight.core.config import Settings, get_settings
 from opsinsight.core.errors import GuardrailError
-from opsinsight.core.limits import json_safe, rows_from_result
+from opsinsight.core.limits import rows_from_result
 from opsinsight.core.logging_config import get_logger
 from opsinsight.core.redaction import redact_rows
 from opsinsight.integrations.database.constants import (
@@ -93,12 +92,11 @@ def _sync_describe_table(sync_conn, name: str, schema: str | None) -> dict[str, 
     }
 
 
-# Catalog lookups below take the engine as their first argument so the TTL
-# cache is keyed per database: two Settings pointing at different DSNs never
-# share cached catalog results.
+# Catalog lookups take an optional `engine` (DatabaseService passes the one from
+# its injected engine_factory); without one they fall back to get_engine(settings).
+# Nothing here caches: DatabaseService's ResponseCache is the single cache owner.
 
 
-@ttl_cache(maxsize=8, ttl_seconds=lambda: get_settings().db_schema_cache_ttl_s)
 async def _list_tables_cached(engine: AsyncEngine, schema: str | None) -> list[TableSummary]:
     """One round-trip regardless of table count (was 2 * N round-trips
     before — fine on local Postgres, painfully slow over a real network
@@ -116,16 +114,19 @@ async def _list_tables_cached(engine: AsyncEngine, schema: str | None) -> list[T
     ]
 
 
-async def list_tables(schema: str | None, settings: Settings | None = None) -> list[TableSummary]:
-    """Cached for the configured DB_SCHEMA_CACHE_TTL_S."""
-    return await _list_tables_cached(get_engine(settings), schema)
+async def list_tables(
+    schema: str | None, settings: Settings | None = None, engine: AsyncEngine | None = None
+) -> list[TableSummary]:
+    return await _list_tables_cached(engine or get_engine(settings), schema)
 
 
-async def describe_table(table: str, settings: Settings | None = None) -> TableDescription:
+async def describe_table(
+    table: str, settings: Settings | None = None, engine: AsyncEngine | None = None
+) -> TableDescription:
     schema, name = _split_table(table)
     check_table_allowed(name)
     qualified = _qualify(schema, name)
-    engine = get_engine(settings)
+    engine = engine or get_engine(settings)
     async with engine.connect() as conn:
         detail = await conn.run_sync(_sync_describe_table, name, schema)
     pk = detail["primary_key"]
@@ -156,13 +157,15 @@ async def describe_table(table: str, settings: Settings | None = None) -> TableD
     )
 
 
-async def sample_rows(table: str, limit: int, settings: Settings | None = None) -> SampleRowsResult:
+async def sample_rows(
+    table: str, limit: int, settings: Settings | None = None, engine: AsyncEngine | None = None
+) -> SampleRowsResult:
     schema, name = _split_table(table)
     check_table_allowed(name)
     qualified = _qualify(schema, name)
     settings = settings or get_settings()
     clamped_limit = max(1, min(limit, settings.db_max_rows))
-    engine = get_engine(settings)
+    engine = engine or get_engine(settings)
     async with engine.connect() as conn:
         result = await conn.execute(
             text(build_sample_rows_sql(schema, name)), {"limit": clamped_limit}
@@ -195,14 +198,12 @@ def _entity_name_candidates(id_type: str) -> list[str]:
     return sorted(candidates)
 
 
-@ttl_cache(maxsize=64, ttl_seconds=lambda: get_settings().db_schema_cache_ttl_s)
 async def _find_tables_with_column(engine: AsyncEngine, column_name: str) -> list[tuple[str, str]]:
     async with engine.connect() as conn:
         result = await conn.execute(text(COLUMN_SEARCH_SQL), {"column_name": column_name})
         return [(row.schema, row.table_name) for row in result]
 
 
-@ttl_cache(maxsize=64, ttl_seconds=lambda: get_settings().db_schema_cache_ttl_s)
 async def _find_entity_tables(
     engine: AsyncEngine, entity_candidates: tuple[str, ...]
 ) -> list[tuple[str, str, str]]:
@@ -213,7 +214,6 @@ async def _find_entity_tables(
         return [(row.schema, row.table_name, row.pk_column) for row in result]
 
 
-@ttl_cache(maxsize=64, ttl_seconds=lambda: get_settings().db_schema_cache_ttl_s)
 async def _find_time_columns(
     engine: AsyncEngine, tables: tuple[tuple[str, str], ...]
 ) -> dict[tuple[str, str], list[str]]:
@@ -268,14 +268,18 @@ class _Probe:
 
 
 async def search_by_identifier(
-    identifier: str, id_type: str, settings: Settings | None = None, limit: int | None = None
+    identifier: str,
+    id_type: str,
+    settings: Settings | None = None,
+    limit: int | None = None,
+    engine: AsyncEngine | None = None,
 ) -> IdentifierSearchResult:
     """`limit` caps rows per table (never above DB_MAX_ROWS). Rows come back
     newest first when the table has a timestamp column."""
     settings = settings or get_settings()
     max_rows = min(limit, settings.db_max_rows) if limit else settings.db_max_rows
     historical_prefixes = settings.db_historical_schema_prefixes_set
-    engine = get_engine(settings)
+    engine = engine or get_engine(settings)
 
     column_matches, entity_matches = await asyncio.gather(
         _find_tables_with_column(engine, id_type),
@@ -449,7 +453,6 @@ def _domain_search_variants(name_or_domain: str) -> list[str]:
     return [name_or_domain] if bare == name_or_domain else [name_or_domain, bare]
 
 
-@ttl_cache(maxsize=8, ttl_seconds=lambda: get_settings().db_schema_cache_ttl_s)
 async def _find_store_identifier_columns(
     engine: AsyncEngine, column_names: tuple[str, ...]
 ) -> list[tuple[str, str, str]]:
@@ -458,10 +461,12 @@ async def _find_store_identifier_columns(
         return [(row.schema, row.table_name, row.column_name) for row in result]
 
 
-async def resolve_store(name_or_domain: str, settings: Settings | None = None) -> StoreResolutionResult:
+async def resolve_store(
+    name_or_domain: str, settings: Settings | None = None, engine: AsyncEngine | None = None
+) -> StoreResolutionResult:
     settings = settings or get_settings()
     columns = tuple(sorted(settings.db_store_identifier_columns_set))
-    engine = get_engine(settings)
+    engine = engine or get_engine(settings)
     targets = await _find_store_identifier_columns(engine, columns)
 
     if not targets:
@@ -494,9 +499,8 @@ async def resolve_store(name_or_domain: str, settings: Settings | None = None) -
             async with engine.connect() as conn:
                 for variant in variants:
                     result = await conn.execute(text(executable_sql), {"pattern": f"%{escape_like(variant)}%"})
-                    cols = list(result.keys())
-                    for row in result.fetchall():
-                        row_dict = {k: json_safe(v) for k, v in zip(cols, row, strict=False)}
+                    _, variant_rows = rows_from_result(list(result.keys()), result.fetchall())
+                    for row_dict in variant_rows:
                         key = tuple(str(v) for v in row_dict.values())
                         if key not in seen_keys:
                             seen_keys.add(key)

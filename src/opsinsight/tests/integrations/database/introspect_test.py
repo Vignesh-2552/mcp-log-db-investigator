@@ -1,3 +1,5 @@
+import pytest
+
 from opsinsight.core.config import Settings
 from opsinsight.integrations.database import introspect
 from opsinsight.integrations.database.introspect import (
@@ -66,3 +68,38 @@ async def test_search_targets_prefer_entity_named_tables_under_the_cap(monkeypat
 
     assert searched[:2] == ["private.orders", "private.order_payment"]
     assert result.truncated is True
+
+
+async def test_resolve_store_uniquifies_duplicate_column_names(monkeypatch: pytest.MonkeyPatch):
+    """A join-like store table with two `id` columns keeps both values (id, id_2)."""
+
+    async def targets(engine, columns):
+        return [("public", "stores", "domain")]
+
+    class _Result:
+        def keys(self):
+            return ["id", "id", "domain"]
+
+        def fetchall(self):
+            return [(1, 2, "shop.example")]
+
+    class _Conn:
+        async def execute(self, *a, **k):
+            return _Result()
+
+    class _Ctx:
+        async def __aenter__(self):
+            return _Conn()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Engine:
+        def connect(self):
+            return _Ctx()
+
+    monkeypatch.setattr(introspect, "_find_store_identifier_columns", targets)
+
+    result = await introspect.resolve_store("shop.example", Settings(), engine=_Engine())
+
+    assert result.candidates[0].row == {"id": 1, "id_2": 2, "domain": "shop.example"}

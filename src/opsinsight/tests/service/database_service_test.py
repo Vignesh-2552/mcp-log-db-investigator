@@ -4,12 +4,12 @@ engine are replaced with fakes, so these cover the service's own logic
 behaviour is covered by database_service_integration_test.py."""
 
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.exc import OperationalError
 
 from opsinsight.core.config import Settings
-from opsinsight.integrations.database import introspect
 from opsinsight.integrations.database.models import (
     SampleRowsResult,
     StoreCandidate,
@@ -64,10 +64,11 @@ def _db_error(message: str) -> OperationalError:
     return OperationalError("SELECT ...", {}, Exception(message))
 
 
-def _service(engine: "_FakeEngine | None" = None, **overrides) -> DatabaseService:
+def _service(engine: "_FakeEngine | None" = None, catalog=None, **overrides) -> DatabaseService:
+    kwargs = {} if catalog is None else {"catalog": catalog}
     if engine is None:
-        return DatabaseService(Settings(**overrides))
-    return DatabaseService(Settings(**overrides), engine_factory=lambda settings: engine)
+        return DatabaseService(Settings(**overrides), engine_factory=lambda settings: _FakeEngine(), **kwargs)
+    return DatabaseService(Settings(**overrides), engine_factory=lambda settings: engine, **kwargs)
 
 
 @pytest.fixture
@@ -155,63 +156,63 @@ class _Dictable:
         return dict(self.__dict__)
 
 
-async def test_list_tables_wraps_introspection(monkeypatch: pytest.MonkeyPatch):
-    async def fake_list_tables(schema, settings):
+async def test_list_tables_wraps_introspection():
+    async def fake_list_tables(schema, settings, engine=None):
         assert schema == "public"
         return [_Dictable(table="public.orders"), _Dictable(table="public.users")]
 
-    monkeypatch.setattr(introspect, "list_tables", fake_list_tables)
+    catalog = SimpleNamespace(list_tables=fake_list_tables)
 
-    result = await _service().list_tables("public")
+    result = await _service(catalog=catalog).list_tables("public")
 
     assert result["data"]["tables"] == [{"table": "public.orders"}, {"table": "public.users"}]
     assert result["meta"] == {"row_count": 2}
 
 
-async def test_describe_table_wraps_introspection(monkeypatch: pytest.MonkeyPatch):
-    async def fake_describe(table, settings):
+async def test_describe_table_wraps_introspection():
+    async def fake_describe(table, settings, engine=None):
         return _Dictable(table=table, columns=[])
 
-    monkeypatch.setattr(introspect, "describe_table", fake_describe)
+    catalog = SimpleNamespace(describe_table=fake_describe)
 
-    result = await _service().describe_table("public.orders")
+    result = await _service(catalog=catalog).describe_table("public.orders")
 
     assert result["data"] == {"table": "public.orders", "columns": []}
 
 
-async def test_sample_rows_caps_rows(monkeypatch: pytest.MonkeyPatch):
-    async def fake_sample(table, limit, settings):
+async def test_sample_rows_caps_rows():
+    async def fake_sample(table, limit, settings, engine=None):
         rows = [{"note": "y" * 300} for _ in range(10)]
         return SampleRowsResult(table=table, columns=["note"], rows=rows, row_count=len(rows))
 
-    monkeypatch.setattr(introspect, "sample_rows", fake_sample)
+    catalog = SimpleNamespace(sample_rows=fake_sample)
 
-    result = await _service(db_max_response_bytes=1000).sample_rows("public.t", 10)
+    result = await _service(catalog=catalog, db_max_response_bytes=1000).sample_rows("public.t", 10)
 
     assert result["meta"]["truncated"] is True
     assert result["data"]["row_count"] == result["meta"]["row_count"] < 10
 
 
-async def test_resolve_store_reports_candidate_count(monkeypatch: pytest.MonkeyPatch):
-    async def fake_resolve(name, settings):
+async def test_resolve_store_reports_candidate_count():
+    async def fake_resolve(name, settings, engine=None):
         return _store_result([StoreCandidate("public.stores", "domain", i, {"id": i}) for i in (1, 2)])
 
-    monkeypatch.setattr(introspect, "resolve_store", fake_resolve)
+    catalog = SimpleNamespace(resolve_store=fake_resolve)
 
-    result = await _service().resolve_store("shop")
+    result = await _service(catalog=catalog).resolve_store("shop")
 
     assert result["meta"] == {"candidate_count": 2, "row_count": 2, "truncated": False}
     assert result["data"]["ambiguous"] is True
 
 
-async def test_resolve_store_caps_candidate_rows_to_response_budget(monkeypatch: pytest.MonkeyPatch):
-    async def fake_resolve(name, settings):
+async def test_resolve_store_caps_candidate_rows_to_response_budget():
+    async def fake_resolve(name, settings, engine=None):
         rows = [StoreCandidate("public.stores", "domain", i, {"id": i, "note": "x" * 200}) for i in range(50)]
         return _store_result(rows)
 
-    monkeypatch.setattr(introspect, "resolve_store", fake_resolve)
+    catalog = SimpleNamespace(resolve_store=fake_resolve)
 
-    result = await _service(db_max_response_bytes=1000).resolve_store("shop")
+    result = await _service(catalog=catalog, db_max_response_bytes=1000).resolve_store("shop")
 
     assert result["meta"]["candidate_count"] == 50
     assert 0 < len(result["data"]["candidates"]) == result["meta"]["row_count"] < 50
@@ -269,13 +270,13 @@ async def test_db_error_detail_is_redacted(engine):
     ],
 )
 async def test_introspection_errors_become_structured_responses(
-    monkeypatch: pytest.MonkeyPatch, method, args, target
+    method, args, target
 ):
     async def raises_db_error(*_a, **_k):
         raise _db_error("connection refused")
 
-    monkeypatch.setattr(introspect, target, raises_db_error)
-    result = await getattr(_service(), method)(*args)
+    catalog = SimpleNamespace(**{target: raises_db_error})
+    result = await getattr(_service(catalog=catalog), method)(*args)
     assert result == {
         "ok": False,
         "error": {
@@ -287,20 +288,20 @@ async def test_introspection_errors_become_structured_responses(
     }
 
 
-async def test_introspection_tool_errors_pass_through(monkeypatch: pytest.MonkeyPatch):
+async def test_introspection_tool_errors_pass_through():
     from opsinsight.core.errors import GuardrailError
 
     async def raises_tool_error(*_a, **_k):
         raise GuardrailError(rule="table_not_found", message="no such table")
 
-    monkeypatch.setattr(introspect, "describe_table", raises_tool_error)
-    result = await _service().describe_table("nope")
+    catalog = SimpleNamespace(describe_table=raises_tool_error)
+    result = await _service(catalog=catalog).describe_table("nope")
     assert result["error"]["rule"] == "table_not_found"
 
 
 async def test_catalog_is_constructor_injected():
     class _FakeCatalog:
-        async def list_tables(self, schema, settings=None):
+        async def list_tables(self, schema, settings=None, engine=None):
             from opsinsight.integrations.database.models import TableSummary
 
             return [TableSummary(table="public.orders", row_estimate=3, comment=None)]
@@ -318,7 +319,7 @@ async def test_catalog_metadata_is_cached_but_queries_are_not(engine):
     calls = []
 
     class _Catalog:
-        async def list_tables(self, schema, settings=None):
+        async def list_tables(self, schema, settings=None, engine=None):
             calls.append(schema)
             return [TableSummary(table="public.t", row_estimate=1, comment=None)]
 
