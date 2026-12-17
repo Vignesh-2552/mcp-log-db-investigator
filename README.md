@@ -446,11 +446,11 @@ uv run pytest -m "not integration" -q          # unit tests, no external deps
 uv run pytest -m integration                     # requires a reachable Postgres; auto-skips otherwise
 ```
 
-Each test file sits next to the module it tests (`guardrail.py` → `guardrail_test.py`).
+Tests live in `src/opsinsight/tests/`, mirroring the package (`integrations/database/guardrail.py` → `tests/integrations/database/guardrail_test.py`).
 
 - Unit tests — pure logic, no network/DB dependency (the `guardrail_test.py`
   files are the security-boundary tests and the highest priority in this suite).
-- `src/opsinsight/service/database_service_integration_test.py` — runs against
+- `src/opsinsight/tests/service/database_service_integration_test.py` — runs against
   your configured Postgres; skipped automatically if it isn't reachable.
 
 CI ([`.github/workflows/ci.yml`](https://github.com/Vignesh-2552/mcp-log-db-investigator/blob/main/.github/workflows/ci.yml)) runs lint + both

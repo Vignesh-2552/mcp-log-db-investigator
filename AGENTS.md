@@ -104,9 +104,9 @@ risk in the PR description.
 
 ## Testing conventions
 
-- **Tests live beside the code**: `foo.py` → `foo_test.py` in the same folder. There is no
-  `tests/` folder. Extra test files for one module: `foo_<topic>_test.py`; tests needing real
-  Postgres: `foo_integration_test.py` marked `@pytest.mark.integration`.
+- **Tests live in `src/opsinsight/tests/`**, mirroring the package: `service/foo.py` →
+  `tests/service/foo_test.py`. Extra test files for one module: `foo_<topic>_test.py`; tests
+  needing real Postgres: `foo_integration_test.py` marked `@pytest.mark.integration`.
 - `asyncio_mode = "auto"`: async tests need no decorator.
 - Inject fakes through constructors: `DatabaseService(settings, engine_factory=..., catalog=...)`,
   `CloudWatchLogsService(settings, logs_client_factory=...)`,

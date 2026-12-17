@@ -1,6 +1,6 @@
 # Plan: Move All Test Files Into `src/opsinsight/tests/`
 
-**Status:** ⏳ Awaiting Approval  
+**Status:** ✅ Done (tests moved; packaging and docs updated in `docs/plan/architecture-issues-fix-plan.md` PR 3)  
 **Author:** AI Agent  
 **Date:** 2026-11-17  
 **Branch:** `refactor/move-tests-to-tests-folder`

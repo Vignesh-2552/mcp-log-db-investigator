@@ -31,7 +31,7 @@ mcp_tool/
 │   ├── agensi-skill/      # Packaged skill for client-side investigation
 │   └── assets/            # Logo and images
 ├── src/opsinsight/        # The package (see §2)
-                           # (no tests/ folder: tests sit beside their module, see §4)
+                           # (tests live in src/opsinsight/tests/, see §4)
 ```
 
 Local-only folders (`.venv`, `.uv-cache`, `.ruff_cache`, `.pytest_cache`, `dist`, `.coverage`,
@@ -144,38 +144,25 @@ query text to validate.
 
 ## 4. Tests layout
 
-Every test file sits **beside the module it tests**, named `<module>_test.py`. There is no
-`tests/` folder. `pyproject.toml` sets `testpaths = ["src"]` and `python_files = ["*_test.py"]`;
-test files and `conftest.py` are excluded from the wheel, the Docker image and coverage.
+Every test file lives under `src/opsinsight/tests/`, which mirrors the package, named
+`<module>_test.py`. `pyproject.toml` sets `testpaths = ["src/opsinsight/tests"]` and
+`python_files = ["*_test.py"]`; the `tests/` tree and `conftest.py` are excluded from the wheel,
+the sdist, the Docker image and coverage.
 
 ```
-src/opsinsight/
+src/opsinsight/tests/
 ├── conftest.py                       # settings_override fixture, Postgres auto-skip for integration tests
-├── server.py / server_test.py
-├── core/
-│   ├── audit.py / audit_test.py      # audit_test.EXPECTED_TOOLS pins the tool inventory
-│   ├── time_window.py / time_window_test.py
-│   ├── limits.py / limits_test.py
-│   ├── rate_limit.py / rate_limit_test.py
-│   └── ...                           # cache, config, container, logging_config, redaction, transport_security
+├── server_test.py, doctor_test.py, release_version_test.py
+├── core/                             # audit_test.py (EXPECTED_TOOLS), config, redaction, limits, ...
 ├── integrations/
 │   ├── database/   guardrail_test.py, engine_test.py, introspect_test.py, queries_test.py
-│   ├── cloudwatch/ guardrail_test.py
-│   ├── newrelic/   guardrail_test.py, client_test.py
-│   └── tickets/    guardrail_test.py, adf_test.py, linear_client_test.py, jira_client_test.py
+│   ├── cloudwatch/ newrelic/ tickets/ redis/
 ├── service/
-│   ├── database_service_test.py
-│   ├── database_service_limits_test.py        # byte budget, query slots, fan-out
+│   ├── database_service_test.py, database_service_limits_test.py (byte budget, query slots, fan-out)
+│   ├── database_service_redaction_test.py, database_service_catalog_seam_test.py
 │   ├── database_service_integration_test.py   # real Postgres; marked `integration`
-│   ├── cloudwatch_logs_service_test.py
-│   ├── cloudwatch_logs_service_inventory_test.py
-│   ├── cloudwatch_metrics_service_test.py
-│   ├── newrelic_service_test.py
-│   ├── ticket_service_test.py
-│   └── trace_service_test.py
-├── prompts/
-│   ├── common_test.py                # every prompt: registered, shared rules, names only real tools
-│   └── <prompt>_test.py              # one per prompt: rendered text for each argument case
+│   └── cloudwatch_*, newrelic_, ticket_, trace_service_test.py
+├── prompts/                          # common_test.py + one <prompt>_test.py per prompt
 ├── resources/schema_test.py
 └── tools/tool_wiring_test.py         # every tool calls the right service method
 ```
@@ -190,11 +177,11 @@ Where a test goes:
 
 | You changed | Add / update tests in |
 |---|---|
-| Any module `x.py` | `x_test.py` next to it |
-| A guardrail | `integrations/<source>/guardrail_test.py` (allowed **and** rejected cases) |
-| A tool file / registration | `tools/tool_wiring_test.py`, `core/audit_test.py` (`EXPECTED_TOOLS`) |
-| A prompt | `prompts/<prompt>_test.py`, `prompts/common_test.py` (`REQUIRED_ARGS`), `core/audit_test.py` (`EXPECTED_PROMPTS`) |
-| DB behaviour needing real Postgres | `service/database_service_integration_test.py` |
+| Any module `x.py` | `tests/<same folder>/x_test.py` |
+| A guardrail | `tests/integrations/<source>/guardrail_test.py` (allowed **and** rejected cases) |
+| A tool file / registration | `tests/tools/tool_wiring_test.py`, `tests/core/audit_test.py` (`EXPECTED_TOOLS`) |
+| A prompt | `tests/prompts/<prompt>_test.py`, `tests/prompts/common_test.py` (`REQUIRED_ARGS`), `tests/core/audit_test.py` (`EXPECTED_PROMPTS`) |
+| DB behaviour needing real Postgres | `tests/service/database_service_integration_test.py` |
 
 ## 5. Naming conventions
 

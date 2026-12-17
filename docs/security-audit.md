@@ -6,6 +6,12 @@
 **Final status: PASS WITH RISKS.** Every confirmed Critical/High/Medium finding is fixed and
 covered by a regression test. The accepted risks are listed in §8.
 
+> **Update (2026-12-17):** this is a point-in-time report; its counts are as of the audit date.
+> The tool inventory is now **20 tools** (`EXPECTED_TOOLS` in
+> `src/opsinsight/tests/core/audit_test.py`, which adds the ticket tools and `trace_request`),
+> and tests now live under `src/opsinsight/tests/` (e.g. the `tests/unit/test_audit.py` named
+> below is `tests/core/audit_test.py`). Open items are tracked in `docs/architecture-issues.md`.
+
 No secret values appear in this report. A local `.env` holding live credentials was detected
 but was never read, printed or committed (§5.4).
 
@@ -37,7 +43,8 @@ schema/cookbook **resources**. Requests flow `tools/*` → `service/*` → `inte
 ## 2. Tool inventory and authorization matrix
 
 All tools are read-only. None writes, executes commands, touches the file system or makes
-egress calls to user-chosen hosts. `tests/unit/test_audit.py` pins this inventory.
+egress calls to user-chosen hosts. `src/opsinsight/tests/core/audit_test.py` pins this inventory
+(20 tools today; the table below is the 16 reviewed at audit time).
 
 | Tool | Reads | Side effects | Network/DB |
 |---|---|---|---|

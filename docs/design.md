@@ -122,11 +122,11 @@ Network/DB clients are **constructor-injected** on every service: `DatabaseServi
 
 ### 3.3 Composition Root and Registration
 
-`src/opsinsight/core/container.py` is the composition root — the one place that constructs services and wires their dependencies. `Container` lazily builds and caches (singleton-scoped, per container instance) `database_service` / `cloudwatch_logs_service` / `cloudwatch_metrics_service` / `newrelic_service` / `trace_service`. Tools call `get_container().database_service.list_tables(...)`. Tests that want an isolated object graph construct their own `Container`; `reset_container()` drops the process-wide singleton so the next `get_container()` rebuilds against current `Settings`.
+`src/opsinsight/core/container.py` is the composition root — the one place that constructs services and wires their dependencies. `Container` lazily builds and caches (singleton-scoped, per container instance) `database_service` / `cloudwatch_logs_service` / `cloudwatch_metrics_service` / `newrelic_service` / `trace_service` / `ticket_service`. Tools call `get_container().database_service.list_tables(...)`. Tests that want an isolated object graph construct their own `Container`; `reset_container()` drops the process-wide singleton so the next `get_container()` rebuilds against current `Settings`.
 
 `src/opsinsight/core/app.py` holds the single shared `mcp = FastMCP("investigation-server")` instance. It lives in its own module so `server.py` (the entry point run via `investigation-server` / `-m`) never gets circularly imported.
 
-Registration is import-side-effect based: `src/opsinsight/tools/__init__.py` imports the three source packages; each package's `__init__.py` imports every tool file so the `@mcp.tool()` decorator runs. `src/opsinsight/resources/__init__.py` does the same for `@mcp.resource()`. `server.py` imports both top-level packages before `mcp.run()`. A new tool file must be added to its source package's `__init__.py` or it will never register.
+Registration is import-side-effect based: `src/opsinsight/tools/__init__.py` imports the five tool packages (`cloudwatch`, `database`, `newrelic`, `tickets`, `trace`); each package's `__init__.py` imports every tool file so the `@mcp.tool()` decorator runs. `src/opsinsight/resources/__init__.py` does the same for `@mcp.resource()`. `server.py` imports both top-level packages before `mcp.run()`. A new tool file must be added to its source package's `__init__.py` or it will never register.
 
 Settings are one `pydantic-settings` object (`src/opsinsight/core/config.py`), loaded once via `@lru_cache def get_settings()`. Tests that change env vars must call `get_settings.cache_clear()` (and, for DB tests, `await reset_engine()`).
 
@@ -262,7 +262,7 @@ Engineer: "Client says checkout failed around 14:30 IST yesterday for user 4417.
 7. Model synthesises RCA + evidence → engineer reviews → replies to client
 ```
 
-There is no server-side `investigation_start` / `trace_request` step. The client model owns planning and cross-source merge.
+There is no server-side `investigation_start` step. `trace_request` (§4.3a) merges one identifier across sources, but the client model still owns planning and any broader cross-source merge.
 
 ## 6. Security Model
 
@@ -454,7 +454,7 @@ LOG_LEVEL=INFO
 
 ## 8. Error Handling
 
-Every guardrail raises a `ToolError` subclass (`GuardrailError`, `CWGuardrailError`, `NewRelicGuardrailError` in `core/errors.py`) carrying a machine-readable `rule` plus a `detail` string explaining what to change — never a bare "denied". Service methods catch `ToolError` and convert via `.to_response()`. Source-specific exception families are translated privately on each service (`_sqlalchemy_error_response`, `_aws_error_response`, `_httpx_error_response`) rather than a shared abstract method, since the three sources do not share an exception type.
+Every guardrail raises a `ToolError` subclass (`GuardrailError`, `CWGuardrailError`, `NewRelicGuardrailError`, `TicketGuardrailError` in `core/errors.py`) carrying a machine-readable `rule` plus a `detail` string explaining what to change — never a bare "denied". Service methods catch `ToolError` and convert via `.to_response()`. Source-specific exception families are translated privately on each service (`_sqlalchemy_error_response`, `_aws_error_response`, `_httpx_error_response`) rather than a shared abstract method, since the three sources do not share an exception type.
 
 | Failure | Behaviour |
 |---|---|
@@ -495,8 +495,8 @@ Weekly review of tool usage and guardrail rejections to improve the cookbook rem
 | **2** | CloudWatch tools + query cookbook + PII redaction | **Done** |
 | **2b** | New Relic tools + NRQL guardrail | **Done** |
 | **2c** | Service layer + `Container` composition root | **Done** |
-| **3** | Convenience tools `cw_get_trace_events`, `db_resolve_store`, catalog-driven `db_search_by_identifier` | **Done** (CloudWatch-only trace; not the original cross-source `trace_request`) |
-| **4** | Streamable HTTP transport | **Done** (no OAuth/bearer; bind is open HTTP) |
+| **3** | Convenience tools `cw_get_trace_events`, `db_resolve_store`, catalog-driven `db_search_by_identifier` | **Done** (CloudWatch trace; the cross-source `trace_request` followed in Phase 5a) |
+| **4** | Streamable HTTP transport | **Done** (`MCP_AUTH_TOKEN` shared bearer auth, fail closed on non-loopback bind; no OAuth/per-user identity) |
 | **4b** | stdio transport, PyPI package `opsinsight-mcp` (uvx), GHCR image, tag-triggered publishing | **Done** (0.1.0) |
 | **5a** | Cross-source `trace_request` (CloudWatch + New Relic + DB merged timeline) | **Done** |
 | **5b** | MCP prompts `investigate_incident`, `trace_user_journey`, `slow_endpoint_rca` (§4.6) | **Done** |
@@ -511,7 +511,7 @@ Weekly review of tool usage and guardrail rejections to improve the cookbook rem
 | CloudWatch Insights cost blowout | Byte ceiling, time-window cap, cost logged per call, suggested narrower window on ceiling hit |
 | Guardrail bypass via SQL injection in a string literal | AST parsing (not regex), plus read-only DB role and session `default_transaction_read_only` as defence in depth |
 | NRQL guardrail weaker than SQL (regex, not AST) | NerdGraph `nrql` field is query-only; LIMIT clamp; inventory tools don't take user NRQL |
-| Replica lag causes misleading "record missing" conclusions | Not yet exposed in metadata. `db_search_by_identifier` does warn when matches only exist in historical/migration schemas (`data_freshness_note`). |
+| Replica lag causes misleading "record missing" conclusions | Not exposed in metadata (accepted; `db_run_query` states in its docstring that a miss can be replica lag). `db_search_by_identifier` does warn when matches only exist in historical/migration schemas (`data_freshness_note`). |
 | Schema drift breaks generated queries | Schema cache TTL (~10 min); schema is fetched live, never hardcoded. Identifier/store tools resolve columns from the catalog at call time. |
 | Guessed CloudWatch / New Relic field names return zero rows | Grounding tools (`cw_describe_log_fields`, `nr_describe_log_fields`) plus cookbook entries that tell the model to call them first |
 
@@ -547,7 +547,10 @@ src/opsinsight/
     errors.py               # ToolError + per-source subclasses
     redaction.py            # PII masking
     logging_config.py
-    cache.py                # TTL cache for schema/catalog lookups
+    cache.py                # TTL cache decorator
+    response_cache.py       # ResponseCache (memory/redis/none) owned by the services
+  doctor.py                 # `doctor` preflight checks
+  prompts/                  # MCP prompts (one file each) + common.py
   tools/{database,cloudwatch,newrelic,tickets,trace}/   # one file per @mcp.tool()
   service/                  # one service per source + TraceService, ports.py, trace_sources.py
   integrations/
@@ -557,6 +560,7 @@ src/opsinsight/
     tickets/{guardrail,linear_client,jira_client,adf,models}.py
   resources/{schema,logs,cookbook}.py
   data/query_cookbook.yaml
+  tests/                    # mirrors the package; never shipped (wheel/sdist/Docker exclude it)
 ```
 
 ## Appendix B: Query Cookbook

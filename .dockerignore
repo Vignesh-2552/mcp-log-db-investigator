@@ -9,6 +9,7 @@ __pycache__
 .env
 .env.example
 **/*_test.py
+**/tests/
 **/conftest.py
 docs
 dist

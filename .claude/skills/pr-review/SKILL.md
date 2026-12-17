@@ -36,7 +36,7 @@ Read the full file around each change, not only the diff hunk. If a fact is not 
 
 ## 3. What to read first
 
-Read the rules for the layers the diff actually touches. Skip the rest. Paths are under `src/opsinsight/` unless they start with `docs/`. Tests sit beside their module as `<module>_test.py`.
+Read the rules for the layers the diff actually touches. Skip the rest. Paths are under `src/opsinsight/` unless they start with `docs/`. Tests live under `src/opsinsight/tests/`, mirroring the package, as `<module>_test.py`.
 
 | Area | Read before reviewing |
 |---|---|

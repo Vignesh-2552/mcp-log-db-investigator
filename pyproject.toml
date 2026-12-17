@@ -57,11 +57,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/opsinsight"]
-# Tests live beside the code (`<module>_test.py`) but are never shipped.
-exclude = ["**/__pycache__", "**/*.pyc", "**/*_test.py", "**/conftest.py"]
+# Tests live in src/opsinsight/tests/ (mirroring the package) and are never shipped.
+exclude = ["**/__pycache__", "**/*.pyc", "**/*_test.py", "**/conftest.py", "**/tests/**"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/opsinsight", "README.md", "LICENSE", "CHANGELOG.md"]
+exclude = ["**/tests/**"]
 
 [tool.pytest.ini_options]
 # Tests are centralised under src/opsinsight/tests/.

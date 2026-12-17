@@ -59,10 +59,10 @@ uv run ruff check .                              # lint
 uv run investigation-server                      # start the MCP server (streamable HTTP, :8001/mcp by default)
 ```
 
-**Tests live beside the code they test**: `foo.py` → `foo_test.py` in the same folder
-(`pytest` collects `*_test.py` under `src/`; there is no `tests/` folder). A module may have
+**Tests live in `src/opsinsight/tests/`**, mirroring the package: `service/foo.py` →
+`tests/service/foo_test.py` (`pytest` collects `*_test.py` under `testpaths`). A module may have
 more than one test file, named `<module>_<topic>_test.py` (e.g.
-`service/database_service_limits_test.py`); tests needing a real Postgres are
+`tests/service/database_service_limits_test.py`); tests needing a real Postgres are
 `*_integration_test.py` and marked `integration`. Test files and `conftest.py` are excluded
 from the wheel, the Docker image and coverage.
 
@@ -177,7 +177,7 @@ successful results always follow `{"ok": True, "data": {...}, "meta": {...}}` (b
 `get_settings.cache_clear()` (and, for DB tests, `await reset_engine()` from
 `integrations/database/engine.py`; for real boto3 clients, `reset_clients()` from
 `integrations/cloudwatch/client.py`) — see `src/opsinsight/conftest.py`'s `settings_override` fixture
-and `src/opsinsight/service/newrelic_service_test.py` for the pattern. Unit tests construct the service
+and `src/opsinsight/tests/service/newrelic_service_test.py` for the pattern. Unit tests construct the service
 class directly (`CloudWatchLogsService(get_settings(), logs_client_factory=lambda s: fake_client)`,
 `NewRelicService(get_settings(), run_nrql_fn=fake_run_nrql)`) rather than monkeypatching —
 prefer that constructor-injection seam over `monkeypatch.setattr` when a new service method

@@ -15,5 +15,7 @@ async def db_run_query(
     """Run a read-only SELECT against the replica. Returns rows, columns, row count, and elapsed ms.
 
     `limit` must be 1-500; values outside that range are rejected by schema validation, not clamped.
+
+    An empty result is not proof a record does not exist: the replica can lag the primary.
     """
     return await get_container().database_service.run_query(sql, limit)
