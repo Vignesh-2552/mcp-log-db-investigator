@@ -135,3 +135,12 @@ async def test_event_type_inventory_is_cached_but_nrql_is_not():
     await service.run_nrql_query("SELECT count(*) FROM Log")
 
     assert len(queries) == 3
+
+
+async def test_run_nrql_query_redacts_every_row_not_just_the_first():
+    async def fake_run_nrql(query, settings):
+        return {"results": [1, {"message": "mail jane.doe@example.com"}, "x jane.doe@example.com"], "metadata": {}}
+
+    result = await NewRelicService(get_settings(), run_nrql_fn=fake_run_nrql).run_nrql_query("SELECT * FROM Log")
+
+    assert "jane.doe@example.com" not in str(result)

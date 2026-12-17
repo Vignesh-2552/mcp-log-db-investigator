@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from typing import Any
 
 import httpx
 
@@ -7,7 +8,8 @@ from opsinsight.core.config import Settings
 from opsinsight.core.errors import ToolError
 from opsinsight.core.field_heuristics import CORRELATION_ID_RE as _CORRELATION_ID_RE
 from opsinsight.core.limits import fit_rows_to_budget
-from opsinsight.core.redaction import redact_rows, redact_text
+from opsinsight.core.redaction import enabled as redaction_enabled
+from opsinsight.core.redaction import redact_row, redact_text
 from opsinsight.core.response_cache import NULL_CACHE, ResponseCache, scope_fingerprint
 from opsinsight.integrations.newrelic.client import run_nrql
 from opsinsight.integrations.newrelic.constants import EVENT_TYPE_RE
@@ -29,6 +31,13 @@ from opsinsight.integrations.newrelic.queries import (
     build_trace_query,
 )
 from opsinsight.service.base import BaseService
+
+
+def _redact_scalar(value: Any, settings: Any) -> Any:
+    """A non-mapping NRQL row is stringified and masked instead of skipped."""
+    if not redaction_enabled(settings):
+        return value
+    return redact_text(value if isinstance(value, str) else str(value))
 
 
 class NewRelicService(BaseService):
@@ -151,8 +160,9 @@ class NewRelicService(BaseService):
             return self._httpx_error_response(e)
 
         rows = result["results"]
-        if rows and isinstance(rows[0], dict):
-            rows = redact_rows(rows, settings)
+        rows = [
+            redact_row(r, settings) if isinstance(r, dict) else _redact_scalar(r, settings) for r in rows
+        ]
         fetched = len(rows)
         rows, truncated, _ = fit_rows_to_budget(rows, settings.nr_max_response_bytes)
         meta: dict = {"row_count": len(rows), "truncated": truncated}

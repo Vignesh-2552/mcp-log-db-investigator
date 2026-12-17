@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -16,7 +17,8 @@ from opsinsight.core.limits import (
     truncate_row_cells,
 )
 from opsinsight.core.logging_config import get_logger
-from opsinsight.core.redaction import redact_rows
+from opsinsight.core.redaction import enabled as redaction_enabled
+from opsinsight.core.redaction import redact_row, redact_rows, redact_text
 from opsinsight.core.response_cache import NULL_CACHE, ResponseCache, scope_fingerprint
 from opsinsight.integrations.database import introspect
 from opsinsight.integrations.database.engine import get_engine
@@ -171,6 +173,11 @@ class DatabaseService(BaseService):
             return e.to_response()
         except SQLAlchemyError as e:
             return self._sqlalchemy_error_response(e)
+        # Column defaults can embed literals (emails, tokens); mask before the
+        # response is cached.
+        for column in detail.columns:
+            if column.default is not None and redaction_enabled(self.settings):
+                column.default = redact_text(column.default)
         return self.ok(detail.to_dict())
 
     async def sample_rows(self, table: str, limit: int = 5) -> dict:
@@ -181,6 +188,8 @@ class DatabaseService(BaseService):
             return e.to_response()
         except SQLAlchemyError as e:
             return self._sqlalchemy_error_response(e)
+        # Redact here even though the catalog already does: the service owns the boundary.
+        result.rows = redact_rows(result.rows, self.settings)
         fetched = len(result.rows)
         result.rows, truncated, _ = self._cap_rows(result.rows, self.settings.db_max_response_bytes)
         result.row_count = len(result.rows)
@@ -199,7 +208,18 @@ class DatabaseService(BaseService):
             return e.to_response()
         except SQLAlchemyError as e:
             return self._sqlalchemy_error_response(e)
-        return self.ok({"executed_sql": explain_sql, "plan": plan})
+        return self.ok({"executed_sql": explain_sql, "plan": self._redact_plan(plan)})
+
+    def _redact_plan(self, plan: Any) -> Any:
+        """Filter constants from the SQL can appear in an EXPLAIN plan."""
+        if not redaction_enabled(self.settings) or plan is None:
+            return plan
+        if isinstance(plan, str):
+            return redact_text(plan)
+        try:
+            return json.loads(redact_text(json.dumps(plan, default=str)))
+        except ValueError:
+            return redact_text(str(plan))
 
     async def run_query(self, sql: str, limit: int = 200) -> dict:
         try:
@@ -249,6 +269,7 @@ class DatabaseService(BaseService):
         fetched = returned = 0
         truncated = False
         for match in result.matches:
+            match.rows = redact_rows(match.rows, self.settings)
             fetched += len(match.rows)
             match.rows, cut, used = self._cap_rows(match.rows, remaining)
             match.row_count = len(match.rows)
@@ -270,6 +291,8 @@ class DatabaseService(BaseService):
             return self._sqlalchemy_error_response(e)
         # store_id/ambiguous were decided on every candidate; only the rows
         # shown are capped, in match order, against the response budget.
+        for candidate in result.candidates:
+            candidate.row = redact_row(candidate.row, self.settings)
         fetched = len(result.candidates)
         rows, truncated, _ = self._cap_rows([c.row for c in result.candidates], self.settings.db_max_response_bytes)
         result.candidates = result.candidates[: len(rows)]

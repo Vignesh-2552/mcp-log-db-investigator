@@ -123,6 +123,7 @@ async def list_tables(schema: str | None, settings: Settings | None = None) -> l
 
 async def describe_table(table: str, settings: Settings | None = None) -> TableDescription:
     schema, name = _split_table(table)
+    check_table_allowed(name)
     qualified = _qualify(schema, name)
     engine = get_engine(settings)
     async with engine.connect() as conn:
