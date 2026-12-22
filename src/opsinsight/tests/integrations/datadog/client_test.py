@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from opsinsight.core.config import Settings
+from opsinsight.core.config import DATADOG_SITES, Settings
 from opsinsight.core.errors import ToolError
 from opsinsight.integrations.datadog.client import DatadogClient
 
@@ -120,7 +120,7 @@ async def test_unknown_site_is_rejected_before_the_keys_are_sent(site):
     with pytest.raises(ToolError) as exc:
         await client.search_logs("*", START, END, 1, "timestamp")
     assert exc.value.rule == "invalid_site"
-    assert "us5.datadoghq.com" in exc.value.allowed
+    assert exc.value.allowed == list(DATADOG_SITES)
     assert requests == []
 
 
