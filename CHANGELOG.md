@@ -6,7 +6,19 @@ to PyPI only once, so every release gets a new number.
 
 ## [Unreleased]
 
+### Added
+- **Datadog source** (read-only): `dd_describe_log_fields`, `dd_search_logs`, `dd_search_spans`,
+  `dd_list_metrics` and `dd_run_metrics_query`. Needs `DD_API_KEY` + `DD_APP_KEY` (and `DD_SITE`
+  outside US1). Windows, rows and response size are capped (`DD_MAX_WINDOW_HOURS`, `DD_MAX_ROWS`,
+  `DD_MAX_RESPONSE_BYTES`); results are PII-redacted, and partial results are flagged in `meta`.
+- `trace_request` also searches Datadog logs (`sources=["datadog"]`, `dd_field`, `TRACE_DD_FIELD`)
+  when Datadog is configured.
+- `opsinsight-mcp doctor` checks both Datadog keys, the site and log read permission.
+- Datadog entries in the query cookbook and in the three prompts.
+
 ### Fixed
+- Keys with hyphens (`x-api-key`, `private-key`, `phone-number`) are now masked like their underscore
+  forms, in results from every source.
 - Bounded `_SECRET_KEY_RE` prefix and `EMAIL` local/domain lengths in `core/redaction.py` to
   prevent ReDoS on long word/character runs.
 - Blocked `table_to_xml*` functions, `ts_stat`, `pg_stat_get_*`, `pg_stat_statements*`,

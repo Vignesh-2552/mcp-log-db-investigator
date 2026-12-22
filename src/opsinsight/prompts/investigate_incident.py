@@ -38,7 +38,7 @@ def investigate_incident(
     provider: str | None = None,
 ) -> str:
     """Guided root-cause investigation of a customer support ticket across
-    PostgreSQL, CloudWatch and New Relic. Pass the pasted `ticket_text`, or a Linear /
+    PostgreSQL, CloudWatch, New Relic and Datadog. Pass the pasted `ticket_text`, or a Linear /
     Jira `ticket_id` (e.g. "ENG-123") to load it with `ticket_get_issue`; `provider`
     ("linear" or "jira") is only needed when both are configured. `time_window` is a
     relative span such as "2h" or "24h", or an ISO 8601 interval "start/end"."""
@@ -79,9 +79,10 @@ Time window: `{time_window.strip()}`
    `start`/`end`, and `db_id_type` set to its column name so the database is searched
    too. Read `data.sources`: a source with status `ok` and zero events usually means
    the field name is wrong for that source. Find the right one with
-   `cw_describe_log_fields` / `nr_describe_log_fields` (`correlation_id_candidates`)
-   and pass it as `cw_field` / `nr_field`, or dig into one source with
-   `cw_get_trace_events` or `nr_run_nrql_query`.
+   `cw_describe_log_fields` / `nr_describe_log_fields` / `dd_describe_log_fields`
+   (`correlation_id_candidates`) and pass it as `cw_field` / `nr_field` / `dd_field`, or
+   dig into one source with `cw_get_trace_events`, `nr_run_nrql_query` or
+   `dd_search_logs`.
 5. **Look for the pattern.** Use the cookbook's error-rate-over-time and
    top-error-message queries to tell one dominant failure from many unrelated ones.
    If the user can tell you the infrastructure involved (e.g. an RDS instance id),

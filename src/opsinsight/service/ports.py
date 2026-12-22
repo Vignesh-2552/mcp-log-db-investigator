@@ -7,6 +7,7 @@ are listed (interface segregation).
 """
 
 from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime
 from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -19,6 +20,7 @@ from opsinsight.integrations.database.models import (
     TableDescription,
     TableSummary,
 )
+from opsinsight.integrations.datadog.models import EventPage
 from opsinsight.integrations.tickets.models import CommentPage, Ticket, TicketSearchHit
 
 
@@ -47,6 +49,19 @@ MetricsClientFactory = Callable[[Settings], MetricsClient]
 
 # Runs one NRQL query; returns {"results": [...], "metadata": {...}}.
 NrqlRunner = Callable[[str, Settings], Awaitable[dict[str, Any]]]
+
+
+class DatadogApi(Protocol):
+    """The Datadog reads `DatadogService` needs. Implemented by
+    `integrations/datadog/client.py::DatadogClient`."""
+
+    async def search_logs(self, query: str, start: datetime, end: datetime, limit: int, sort: str) -> EventPage: ...
+    async def search_spans(self, query: str, start: datetime, end: datetime, limit: int, sort: str) -> EventPage: ...
+    async def query_metrics(self, query: str, start: datetime, end: datetime) -> list[dict[str, Any]]: ...
+    async def list_active_metrics(self, since: datetime) -> list[str]: ...
+
+
+DatadogClientFactory = Callable[[Settings], DatadogApi]
 
 EngineFactory = Callable[[Settings], AsyncEngine]
 

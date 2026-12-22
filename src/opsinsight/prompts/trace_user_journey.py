@@ -9,7 +9,7 @@ def trace_user_journey(
     time_window: str = "24h",
 ) -> str:
     """Follow one identifier (order id, user id, request id) across the database,
-    CloudWatch logs and New Relic, and lay out its journey as one timeline.
+    CloudWatch, New Relic and Datadog logs, and lay out its journey as one timeline.
     `id_type` is the column/field the identifier belongs to, or "auto"."""
     id_type = id_type.strip() or "auto"
     if id_type == "auto":
@@ -39,13 +39,13 @@ Time window: `{time_window.strip()}`
 ## Steps
 
 1. **Fan out with `trace_request`.** Call it with the identifier as `value` and the UTC
-   `start`/`end`. It searches CloudWatch and New Relic for the identifier, but it only
+   `start`/`end`. It searches CloudWatch, New Relic and Datadog logs for the identifier, but it only
    searches the database when `db_id_type` is given. {db_hint}
 2. **Check each source's status.** Read `data.sources`. A source with status `ok` and
    zero events usually means the field name is wrong for that source, not that the
    request never reached it: find the right field with `cw_describe_log_fields` /
-   `nr_describe_log_fields` (`correlation_id_candidates`) and call `trace_request`
-   again with `cw_field` / `nr_field`. A source with an error is reported there too;
+   `nr_describe_log_fields` / `dd_describe_log_fields` (`correlation_id_candidates`) and
+   call `trace_request` again with `cw_field` / `nr_field` / `dd_field`. A source with an error is reported there too;
    say so in the output rather than treating it as "no activity".
 3. **Rebuild the timeline.** `trace_request` returns events sorted oldest first, each
    tagged with `source`. Database rows are **not** filtered by the time window, so
@@ -54,8 +54,8 @@ Time window: `{time_window.strip()}`
    (the cookbook's audit-trail query is a starting point).
 4. **Find the anomaly.** Look for errors, unexpected status values, gaps where an
    expected step is missing, retries of the same action, and timeouts. Use
-   `cw_get_trace_events` or `nr_run_nrql_query` to pull more detail around the
-   suspicious events.
+   `cw_get_trace_events`, `nr_run_nrql_query`, `dd_search_logs` or `dd_search_spans` to
+   pull more detail around the suspicious events.
 5. **Output** a journey table with columns
    `Timestamp (UTC) | Source | Service / table | Action or state | Status | Details`,
    followed by a short list of anomalies and what each one implies. State which sources

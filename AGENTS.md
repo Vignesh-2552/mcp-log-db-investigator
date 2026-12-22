@@ -7,14 +7,14 @@ repository. Read this first, then [`CLAUDE.md`](CLAUDE.md) for the full architec
 ## Project in one paragraph
 
 `opsinsight-mcp` is a [FastMCP](https://gofastmcp.com) server that gives an AI client safe,
-**read-only** tools for investigating support tickets across **PostgreSQL**, **AWS CloudWatch**
-and **New Relic**. The client model writes the queries; this server supplies grounding context
+**read-only** tools for investigating support tickets across **PostgreSQL**, **AWS CloudWatch**,
+**New Relic** and **Datadog**. The client model writes the queries; this server supplies grounding context
 (schema, field discovery, a query cookbook), validates every query with a guardrail, runs it,
 redacts PII and returns a structured response.
 
 ## Hard rules (never break these)
 
-1. **Read-only, always.** No tool may write to a database, change AWS/New Relic/Linear/Jira
+1. **Read-only, always.** No tool may write to a database, change AWS/New Relic/Datadog/Linear/Jira
    state, or skip a guardrail. A change that weakens this needs an issue and a human decision
    first. (The one planned exception, a ticket status change behind an opt-in flag and per-call
    user approval, is in `docs/plan/ticket-systems-linear-jira.md` and is not built.)
@@ -111,11 +111,11 @@ risk in the PR description.
 - Inject fakes through constructors: `DatabaseService(settings, engine_factory=..., catalog=...)`,
   `CloudWatchLogsService(settings, logs_client_factory=...)`,
   `CloudWatchMetricsService(settings, metrics_client_factory=...)`,
-  `NewRelicService(settings, run_nrql_fn=...)`, `TraceService(settings, [sources...])`,
+  `NewRelicService(settings, run_nrql_fn=...)`, `DatadogService(settings, client_factory=...)`, `TraceService(settings, [sources...])`,
   or a full `Container(...)`. Injected types are Protocols in `service/ports.py`.
 - Reset caches between tests that change config: `get_settings.cache_clear()`,
   `reset_container()`, `reset_engine()`, `reset_clients()`.
-- Unit tests must not need network, AWS, New Relic, or Postgres.
+- Unit tests must not need network, AWS, New Relic, Datadog, or Postgres.
 
 ## Git workflow
 

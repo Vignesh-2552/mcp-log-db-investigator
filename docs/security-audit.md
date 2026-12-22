@@ -13,15 +13,16 @@ but was never read, printed or committed (§5.4).
 
 ## 1. Architecture and MCP attack surface
 
-A FastMCP 4.1.3 server (mcp SDK 2.3.0, Starlette/uvicorn) exposing **20 read-only tools**, each annotated `readOnlyHint`, and
+A FastMCP 4.1.3 server (mcp SDK 2.3.0, Starlette/uvicorn) exposing **25 read-only tools**, each annotated `readOnlyHint`, and
 schema/cookbook **resources**. Requests flow `tools/*` → `service/*` → `integrations/<source>/guardrail.py`
-→ client/engine. There are three backends:
+→ client/engine. The query backends are:
 
 | Backend | Client | Guardrail |
 |---|---|---|
 | Postgres (hot-standby replica) | SQLAlchemy + asyncpg | sqlglot AST validation, function denylist, LIMIT clamp, session `default_transaction_read_only`, statement timeout |
 | AWS CloudWatch | boto3 Logs Insights / Metrics | log-group allowlist, window cap, bytes-scanned ceiling, `SOURCE` rejection |
 | New Relic | NerdGraph (httpx) | regex NRQL guardrail over masked literals, window cap |
+| Datadog | REST API (httpx), fixed read endpoints and fixed hosts | query size and control-character checks, window cap |
 
 **Attack surface**
 
@@ -52,6 +53,7 @@ egress calls to user-chosen hosts. `tests/unit/test_audit.py` pins this inventor
 | `cw_filter_events` | Allowlisted log groups, messages redacted | none | AWS |
 | `cw_get_metric_stats` | Any CloudWatch metric the IAM role can read | none | AWS |
 | `nr_list_event_types`, `nr_describe_log_fields`, `nr_run_nrql_query` | New Relic account data | none | New Relic |
+| `dd_describe_log_fields`, `dd_search_logs`, `dd_search_spans`, `dd_list_metrics`, `dd_run_metrics_query` | Datadog logs, spans and metrics the application key can read | none | Datadog |
 | `ticket_get_issue`, `ticket_search_issues`, `ticket_list_comments` | Linear / Jira issues and comments the configured key can see; people without email, text redacted | none (read queries/endpoints only) | Linear API / `JIRA_BASE_URL` (settings-only, https) |
 
 **Authorization model.** Access is enforced at the transport, with one shared token, so
@@ -249,7 +251,7 @@ raise the cap, rank better, or change the test.
 1. Set `MCP_AUTH_TOKEN` (≥32 random chars, e.g. `secrets.token_urlsafe(32)`) in every HTTP deployment and store it in a secret manager.
 2. Set `SERVER_ALLOWED_HOSTS` / `SERVER_ALLOWED_ORIGINS` for any non-localhost hostname.
 3. Connect with a **read-only DB role** that has no `dblink`, `lo_*`, file-access or `pg_read_server_files` privileges, ideally restricted to the needed schemas.
-4. Scope the IAM policy to the allowlisted log groups and the required metrics. Use a New Relic user key with the minimum account access.
+4. Scope the IAM policy to the allowlisted log groups and the required metrics. Use a New Relic user key with the minimum account access, and a Datadog application key scoped to `logs_read_data`, `apm_read`, `metrics_read` and `timeseries_query`.
 5. Pin GitHub Actions to commit SHAs (F11) and the base image to a digest (R6).
 6. Ship `investigation_server.audit` events to durable storage.
 7. Keep `.env` out of git and images, as it is now. Rotate its credentials if the machine is shared.
@@ -319,7 +321,7 @@ Three read-only tools reach Linear (`api.linear.app`) and Jira Cloud (`JIRA_BASE
 - **Blocked catalogs** (`BLOCKED_TABLES`): `pg_authid`, `pg_shadow`, `pg_user_mapping(s)`,
   `pg_hba_file_rules`, `pg_ident_file_rules`, `pg_file_settings`, `pg_stat_activity`,
   `pg_stat_statements`, `pg_stat_replication`, `pg_subscription`, `pg_largeobject`.
-- **Tool inventory:** 20 tools, all annotated `readOnlyHint`; pinned by `core/audit_test.py`.
+- **Tool inventory:** 25 tools, all annotated `readOnlyHint`; pinned by `core/audit_test.py`.
 - **Bounded fetch:** `db_run_query` executes with `conn.stream` (server-side cursor), reads 50-row
   batches, redacts then cell-truncates each batch, and stops at `DB_MAX_RESPONSE_BYTES`.
   A single oversized cell is still read whole by the driver; `statement_timeout` and the

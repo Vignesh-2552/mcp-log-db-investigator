@@ -29,6 +29,11 @@ EXPECTED_TOOLS = {
     "nr_list_event_types",
     "nr_describe_log_fields",
     "nr_run_nrql_query",
+    "dd_describe_log_fields",
+    "dd_search_logs",
+    "dd_search_spans",
+    "dd_list_metrics",
+    "dd_run_metrics_query",
     "trace_request",
     "ticket_get_issue",
     "ticket_search_issues",
@@ -138,6 +143,9 @@ async def test_tool_schema_pins_parameter_bounds():
     assert by_name["nr_run_nrql_query"]["query"]["maxLength"] == 20_000
     assert by_name["nr_list_event_types"]["hours"]["minimum"] == 1
     assert by_name["nr_list_event_types"]["hours"]["maximum"] == 168
+    assert by_name["dd_search_logs"]["query"]["maxLength"] == 10_000
+    assert by_name["dd_search_logs"]["limit"]["maximum"] == 1000
+    assert by_name["dd_list_metrics"]["hours"]["maximum"] == 168
     assert by_name["ticket_search_issues"]["limit"]["minimum"] == 1
     assert by_name["ticket_search_issues"]["limit"]["maximum"] == 100
 

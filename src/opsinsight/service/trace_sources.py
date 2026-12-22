@@ -18,6 +18,7 @@ from opsinsight.core.errors import ToolError
 from opsinsight.integrations.database.constants import TIME_COLUMN_PREFERENCE
 from opsinsight.service.cloudwatch_logs_service import CloudWatchLogsService
 from opsinsight.service.database_service import DatabaseService
+from opsinsight.service.datadog_service import DatadogService
 from opsinsight.service.newrelic_service import NewRelicService
 from opsinsight.service.trace_models import (
     SourceResult,
@@ -237,6 +238,51 @@ class NewRelicTraceSource:
         return SourceResult(status, events)
 
 
+class DatadogTraceSource:
+    """Searches Datadog logs (not APM spans; `dd_search_spans` covers those)."""
+
+    name = "datadog"
+
+    def __init__(self, settings: Settings, datadog_service: DatadogService) -> None:
+        self._settings = settings
+        self._dd = datadog_service
+
+    def _field(self, request: TraceRequest) -> str:
+        return request.dd_field or self._settings.trace_dd_field
+
+    def skip_reason(self, request: TraceRequest) -> str | None:
+        return None if self._settings.dd_configured else "Datadog is not configured"
+
+    def planned_query(self, request: TraceRequest) -> str | None:
+        return _query_or_none(self._dd.trace_query, self._field(request), request.value)
+
+    def start(self, request: TraceRequest) -> TraceJob:
+        return TraceJob(
+            self._dd.get_trace_events(
+                self._field(request), request.value, request.start_dt, request.end_dt, request.max_events
+            )
+        )
+
+    def collect(self, response: dict, request: TraceRequest) -> SourceResult:
+        data, meta = response["data"], response.get("meta") or {}
+        events = [
+            timeline_event(self.name, row.get("service") or "logs", row.get("timestamp"),
+                           row.get("message") or row.get("attributes") or row, row, request)
+            for row in data.get("rows", [])
+        ]
+        status = SourceStatus(
+            status="ok",
+            row_count=len(events),
+            executed_query=data.get("executed_query"),
+            extra={"truncated": bool(meta.get("truncated")), "partial": bool(meta.get("partial"))},
+        )
+        # An ordinary empty result needs no note, but one that timed out or was
+        # cut by the response budget must not read as "nothing there".
+        explain = events or meta.get("partial") or meta.get("truncated")
+        notes = [f"Datadog: {data['note']}"] if data.get("note") and explain else []
+        return SourceResult(status, events, notes)
+
+
 class DatabaseTraceSource:
     name = "db"
 
@@ -300,10 +346,12 @@ def default_trace_sources(
     database_service: DatabaseService,
     cloudwatch_logs_service: CloudWatchLogsService,
     newrelic_service: NewRelicService,
+    datadog_service: DatadogService,
 ) -> list[TraceSource]:
     """The sources `trace_request` searches, in the order they are reported."""
     return [
         CloudWatchTraceSource(settings, cloudwatch_logs_service),
         NewRelicTraceSource(settings, newrelic_service),
+        DatadogTraceSource(settings, datadog_service),
         DatabaseTraceSource(settings, database_service),
     ]

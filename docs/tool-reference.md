@@ -31,7 +31,7 @@ When a guardrail or external service error happens, tools return:
 
 Important behavior:
 
-- Database and New Relic result rows are PII-redacted before returning.
+- Database, New Relic and Datadog result rows are PII-redacted before returning.
 - CloudWatch log messages are PII-redacted before returning.
 - Database query limits are injected or clamped server-side.
 - CloudWatch log groups must pass the configured allowlist.
@@ -842,6 +842,77 @@ Guardrails:
 - `LIMIT` is injected or clamped (`LIMIT MAX` included).
 - The `SINCE`/`UNTIL` window is capped at `NR_MAX_WINDOW_HOURS`; with no `SINCE`, `SINCE <NR_DEFAULT_WINDOW_HOURS> hours ago` is added. Use `SINCE <n> minutes|hours|days ago`, `today`/`yesterday`, epoch millis, or a quoted date.
 
+## Datadog Tools
+
+Read-only access to Datadog logs, APM spans and metrics. Needs `DD_API_KEY` and `DD_APP_KEY`; set
+`DD_SITE` if you are not on US1. The application key needs `logs_read_data`, `apm_read`,
+`metrics_read` and `timeseries_query`.
+
+`start`/`end` are ISO 8601, default to the last `DD_DEFAULT_WINDOW_HOURS`, and may span at most
+`DD_MAX_WINDOW_HOURS`. Rows are PII-redacted, then capped at `DD_MAX_ROWS` and
+`DD_MAX_RESPONSE_BYTES`; any single string over 16 KB is cut and marked. Check `meta` before treating a result as complete: `truncated` means more
+events match than were returned, `partial` means Datadog timed out or returned warnings, and `warnings`
+carries Datadog's own warnings.
+
+Error rules: `missing_credentials`, `invalid_credentials`, `invalid_site`, `empty_query`, `query_too_long`, `invalid_query`,
+`invalid_field_name`, `invalid_trace_value`, `invalid_timestamp`, `invalid_window`,
+`window_too_large`, `metrics_query_error`, `auth_failed`, `rate_limited`, `datadog_http_error`,
+`datadog_connection_error`, `datadog_api_error`.
+
+### `dd_describe_log_fields`
+
+| Field | Type | Required | Default | Description |
+|---|---:|---:|---:|---|
+| `query` | `string` | No | `*` | Which logs to sample, e.g. `service:checkout`. |
+| `hours` | `integer` | No | `1` | Lookback window, 1-168. |
+
+Samples the 100 newest matching logs and returns `fields` (attributes with their `@`), `tag_keys`
+and `correlation_id_candidates`. Names only, no values. It is a sample: rare fields can be missing.
+
+### `dd_search_logs` and `dd_search_spans`
+
+| Field | Type | Required | Default | Description |
+|---|---:|---:|---:|---|
+| `query` | `string` | Yes | N/A | Datadog search syntax, max 10,000 characters. No time range inside it. |
+| `start`, `end` | `string` | No | last 24h | ISO 8601. |
+| `limit` | `integer` | No | `100` | 1-1000, clamped by `DD_MAX_ROWS`. |
+| `order` | `"newest"` or `"oldest"` | No | `"newest"` | Which end of the window to return first. |
+
+```json
+{
+  "ok": true,
+  "data": {
+    "executed_query": "service:checkout status:error",
+    "window_start": "2026-12-01T10:00:00+00:00", "window_end": "2026-12-01T11:00:00+00:00",
+    "rows": [{"timestamp": "2026-12-01T10:30:00.000Z", "status": "error", "service": "checkout",
+              "host": "h1", "message": "card declined for [REDACTED_EMAIL]", "tags": ["env:prod"],
+              "attributes": {"requestId": "req-1"}}],
+    "row_count": 1, "note": null
+  },
+  "meta": {"row_count": 1, "truncated": false, "partial": false}
+}
+```
+
+Span rows carry `trace_id`, `span_id`, `parent_id`, `service`, `resource_name`, `duration_ms`,
+start/end timestamps, `tags`, `attributes` and `custom`. Only spans Datadog retained are searchable.
+
+### `dd_list_metrics`
+
+| Field | Type | Required | Default | Description |
+|---|---:|---:|---:|---|
+| `contains` | `string` | No | N/A | Case-insensitive substring filter. |
+| `hours` | `integer` | No | `24` | Metrics that reported in this window, 1-168. |
+
+### `dd_run_metrics_query`
+
+| Field | Type | Required | Default | Description |
+|---|---:|---:|---:|---|
+| `query` | `string` | Yes | N/A | e.g. `avg:system.cpu.user{service:checkout} by {host}`. |
+| `start`, `end` | `string` | No | last 24h | ISO 8601. |
+
+Returns `series[]` with `metric`, `scope`, `unit`, `interval_s`, `min`/`max`/`avg` and
+`points` (`[timestamp, value]`). Datadog widens the interval as the window grows.
+
 ## Ticket Tools
 
 Read-only access to Linear and Jira Cloud. Configure one or both (see `.env.example`). With both
@@ -971,6 +1042,8 @@ Tests sit beside the module they test (`foo.py` → `foo_test.py`). Paths are un
 | CloudWatch validation | `integrations/cloudwatch/guardrail_test.py` |
 | CloudWatch tool behavior | `service/cloudwatch_logs_service_test.py`, `service/cloudwatch_metrics_service_test.py` |
 | New Relic validation | `integrations/newrelic/guardrail_test.py` |
+| Datadog validation / client | `integrations/datadog/guardrail_test.py`, `client_test.py` |
+| Datadog tool behavior | `service/datadog_service_test.py` |
 | New Relic tool behavior | `service/newrelic_service_test.py` |
 | Redaction behavior | `core/redaction_test.py` |
 | MCP prompts | `prompts/<prompt>_test.py`, `prompts/common_test.py` |

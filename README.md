@@ -10,7 +10,7 @@
 ![Read-only](https://img.shields.io/badge/access-read--only-brightgreen)
 ![MCP](https://img.shields.io/badge/protocol-MCP-orange)
 
-<h3>A <a href="https://gofastmcp.com">FastMCP</a> server exposing safe, read-only tools for investigating support tickets across PostgreSQL, AWS CloudWatch, and New Relic, with tickets loaded from Linear or Jira.</h3>
+<h3>A <a href="https://gofastmcp.com">FastMCP</a> server exposing safe, read-only tools for investigating support tickets across PostgreSQL, AWS CloudWatch, New Relic, and Datadog, with tickets loaded from Linear or Jira.</h3>
 
 <div class="toc">
   <a href="#overview">Overview</a> •
@@ -43,6 +43,8 @@ Features include:
   statistics.
 - 🟢 **New Relic** — event type and log field discovery (`keyset()`),
   correlation-id detection, and validated NRQL execution.
+- 🐶 **Datadog** — log search with field discovery, APM span search, and metric
+  queries, across every Datadog site.
 - 🎫 **Linear / Jira** — load a ticket's description, status and comments by id
   (or search for it), PII-redacted, so `/investigate_incident` can start from
   `ENG-123` instead of pasted text. Read-only.
@@ -255,7 +257,7 @@ hostname with `SERVER_ALLOWED_HOSTS`.
 
 ### Pre-flight Diagnostic Check (`doctor`)
 
-To verify your `.env` configuration, network connectivity, authentication credentials, and safety guarantees across PostgreSQL, AWS CloudWatch, and New Relic before starting the server or committing to CI/CD:
+To verify your `.env` configuration, network connectivity, authentication credentials, and safety guarantees across PostgreSQL, AWS CloudWatch, New Relic, and Datadog before starting the server or committing to CI/CD:
 
 ```powershell
 uv run opsinsight-mcp doctor
@@ -322,6 +324,7 @@ What differs from the local (`uv run`) path:
 | **PostgreSQL** (`db_*` tools) | `DB_URL` | Full connection string, `asyncpg` driver: `postgresql+asyncpg://user:pass@host:5432/dbname`. Point this at a read-only role/replica — see [Security Model](#security-model). |
 | **AWS CloudWatch** (`cw_*` tools) | `CLOUDWATCH_REGION` + one of (`AWS_PROFILE`) or (`CLOUDWATCH_ACCESS_KEY_ID` + `CLOUDWATCH_SECRET_ACCESS_KEY`) + `CLOUDWATCH_ALLOWED_LOG_GROUP` | `CLOUDWATCH_REGION` has no `AWS_REGION` fallback — it must be set explicitly. `CLOUDWATCH_ALLOWED_LOG_GROUP` is a comma-separated allowlist; leaving it unset means no log group is queryable. |
 | **New Relic** (`nr_*` tools) | `NEW_RELIC_API_KEY` + `NEW_RELIC_ACCOUNT_ID` | The API key must be a **User API key** (`NRAK-...`), not an ingest/license key. `NEW_RELIC_REGION` defaults to `us`; set it to `eu` for EU-region accounts. |
+| **Datadog** (`dd_*` tools) | `DD_API_KEY` + `DD_APP_KEY` | Both are needed: the application key carries the permissions `logs_read_data`, `apm_read`, `metrics_read` and `timeseries_query`. `DD_SITE` defaults to `datadoghq.com` (US1); set it to match your Datadog URL, e.g. `us5.datadoghq.com` or `datadoghq.eu`. |
 | **Linear** (`ticket_*` tools) | `LINEAR_API_KEY` | Personal API key. With Jira also configured, set `TICKET_PROVIDER` or pass `provider` per call. |
 | **Jira Cloud** (`ticket_*` tools) | `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` | `JIRA_BASE_URL` must be `https://`. Jira Server / Data Center isn't supported yet. |
 
@@ -335,10 +338,10 @@ responses for data that doesn't change within the TTL are stored:
 
 | Cached | TTL setting |
 |---|---|
-| `db_list_tables`, `db_describe_table`, `cw_list_log_groups`, `cw_describe_log_fields`, `nr_list_event_types`, `nr_describe_log_fields` | `CACHE_METADATA_TTL_S` (600 s) |
+| `db_list_tables`, `db_describe_table`, `cw_list_log_groups`, `cw_describe_log_fields`, `nr_list_event_types`, `nr_describe_log_fields`, `dd_describe_log_fields`, `dd_list_metrics` | `CACHE_METADATA_TTL_S` (600 s) |
 | `cw_run_insights_query` / `cw_get_trace_events` / `trace_request`'s CloudWatch search, when the window ended at least `CW_RESULT_CACHE_SETTLE_S` (300 s) ago. A repeat costs no scan; `meta.bytes_scanned` is `0` | `CW_RESULT_CACHE_TTL_S` (3600 s) |
 
-`db_run_query`, NRQL queries and anything with an open time window are never
+`db_run_query`, NRQL queries, Datadog searches and metric queries, and anything with an open time window are never
 cached. Each response carries `meta.cache: "hit" | "miss"`.
 
 The default backend is in-process memory. To share the cache across replicas
@@ -416,6 +419,11 @@ tool update guidance, see [`docs/tool-reference.md`](https://github.com/Vignesh-
 | `nr_list_event_types` | `SHOW EVENT TYPES` — enumerates event types with data (`Log`, `Transaction`, `Span`, `Metric`, custom types); run before `nr_describe_log_fields` if the event type is unknown. |
 | `nr_describe_log_fields` | `keyset()` of a New Relic event type (default `Log`), flags likely trace/correlation id attributes; run before writing NRQL. |
 | `nr_run_nrql_query` | Validated, read-only NRQL execution against New Relic (Log/Metric/event data). |
+| `dd_describe_log_fields` | Field names on recent Datadog logs, ready to paste into a search; flags likely correlation ids. Run before `dd_search_logs`. |
+| `dd_search_logs` | Search logs with Datadog search syntax. |
+| `dd_search_spans` | Search APM spans, with `duration_ms` per span; `trace_id:<id>` returns one trace. |
+| `dd_list_metrics` | Metric names that reported recently. Run before `dd_run_metrics_query`. |
+| `dd_run_metrics_query` | Metric time series with min/max/avg per series. |
 | `ticket_get_issue` | One Linear/Jira ticket by id: title, description, status, people, optional comments. PII-redacted. |
 | `ticket_search_issues` | Find tickets by text (or Jira JQL) when you don't have the id. |
 | `ticket_list_comments` | Comments on one ticket, oldest first. |
@@ -425,7 +433,7 @@ Resources: `schema://db/tables`, `schema://db/table/{name}`, `logs://groups`,
 
 ## Security Model
 
-Every `db_*`/`cw_*`/`nr_*` call goes through a guardrail layer *before* any
+Every `db_*`/`cw_*`/`nr_*`/`dd_*` call goes through a guardrail layer *before* any
 network I/O: SQL is parsed with `sqlglot` and rejected unless it's a single
 `SELECT`/`WITH...SELECT` with no dangerous functions; CloudWatch calls are
 checked against a log-group allowlist, a time-window cap, and a bytes-scanned

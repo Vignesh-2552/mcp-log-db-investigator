@@ -4,6 +4,7 @@ from opsinsight.integrations.redis.client import RedisBackend
 from opsinsight.service.cloudwatch_logs_service import CloudWatchLogsService
 from opsinsight.service.cloudwatch_metrics_service import CloudWatchMetricsService
 from opsinsight.service.database_service import DatabaseService
+from opsinsight.service.datadog_service import DatadogService
 from opsinsight.service.newrelic_service import NewRelicService
 from opsinsight.service.ticket_service import TicketService
 from opsinsight.service.trace_service import TraceService
@@ -52,6 +53,7 @@ class Container:
         cloudwatch_logs_service: CloudWatchLogsService | None = None,
         cloudwatch_metrics_service: CloudWatchMetricsService | None = None,
         newrelic_service: NewRelicService | None = None,
+        datadog_service: DatadogService | None = None,
         trace_service: TraceService | None = None,
         ticket_service: TicketService | None = None,
         response_cache: ResponseCache | None = None,
@@ -62,6 +64,7 @@ class Container:
         self._cloudwatch_logs_service = cloudwatch_logs_service
         self._cloudwatch_metrics_service = cloudwatch_metrics_service
         self._newrelic_service = newrelic_service
+        self._datadog_service = datadog_service
         self._trace_service = trace_service
         self._ticket_service = ticket_service
 
@@ -100,8 +103,14 @@ class Container:
         return self._newrelic_service
 
     @property
+    def datadog_service(self) -> DatadogService:
+        if self._datadog_service is None:
+            self._datadog_service = DatadogService(self.settings, cache=self.response_cache)
+        return self._datadog_service
+
+    @property
     def trace_service(self) -> TraceService:
-        # Built from the other three, so injected fakes flow through to it.
+        # Built from the other services, so injected fakes flow through to it.
         if self._trace_service is None:
             self._trace_service = TraceService(
                 self.settings,
@@ -110,6 +119,7 @@ class Container:
                     database_service=self.database_service,
                     cloudwatch_logs_service=self.cloudwatch_logs_service,
                     newrelic_service=self.newrelic_service,
+                    datadog_service=self.datadog_service,
                 ),
             )
         return self._trace_service

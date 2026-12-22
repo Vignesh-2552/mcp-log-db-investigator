@@ -55,6 +55,7 @@ class TraceRequest:
     cw_field: str | None = None
     nr_event_type: str | None = None
     nr_field: str | None = None
+    dd_field: str | None = None
     db_id_type: str | None = None
 
 

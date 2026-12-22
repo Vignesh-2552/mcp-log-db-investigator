@@ -5,12 +5,14 @@ import pytest
 
 from opsinsight.core.config import get_settings
 from opsinsight.core.errors import NewRelicGuardrailError
+from opsinsight.integrations.datadog.models import EventPage
 from opsinsight.integrations.newrelic.guardrail import (
     build_nrql_string_literal,
     validate_attribute_name,
     validate_nrql,
 )
 from opsinsight.service.cloudwatch_logs_service import CloudWatchLogsService
+from opsinsight.service.datadog_service import DatadogService
 from opsinsight.service.newrelic_service import NewRelicService
 from opsinsight.service.trace_models import SourceResult, SourceStatus, TraceJob
 from opsinsight.service.trace_service import TraceService
@@ -34,6 +36,7 @@ def _settings_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("CLOUDWATCH_ALLOWED_LOG_GROUP", f"{LOG_GROUP},/aws/ecs/other")
     monkeypatch.setenv("NEW_RELIC_API_KEY", "test-key")
     monkeypatch.setenv("NEW_RELIC_ACCOUNT_ID", "123")
+    monkeypatch.setenv("DD_API_KEY", "")  # tests opt in; beats any value in a local .env
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -94,6 +97,7 @@ def _build(
     db: _FakeDbService | None = None,
     nr_fn=None,
     cw_client=None,
+    dd_client=None,
 ) -> tuple[TraceService, _FakeInsightsClient, list[str]]:
     settings = get_settings()
     cw_client = cw_client or _FakeInsightsClient(cw_rows or [])
@@ -108,6 +112,7 @@ def _build(
         database_service=db or _FakeDbService(_db_ok([])),
         cloudwatch_logs_service=CloudWatchLogsService(settings, logs_client_factory=lambda s: cw_client),
         newrelic_service=NewRelicService(settings, run_nrql_fn=nr_fn or fake_run_nrql),
+        datadog_service=DatadogService(settings, client_factory=lambda s: dd_client),
     )
     service = TraceService(settings, sources)
     return service, cw_client, nr_queries
@@ -142,7 +147,7 @@ async def test_merges_all_three_sources_into_one_sorted_timeline():
     assert result["meta"]["event_count"] == 3
     assert result["meta"]["bytes_scanned"] == 100
     sources = result["data"]["sources"]
-    assert {k: v["status"] for k, v in sources.items()} == {"cloudwatch": "ok", "newrelic": "ok", "db": "ok"}
+    assert {k: v["status"] for k, v in sources.items()} == {"cloudwatch": "ok", "newrelic": "ok", "datadog": "skipped", "db": "ok"}
     assert 'filter requestId = "R-1"' in sources["cloudwatch"]["executed_query"]
     assert "WHERE `requestId` = 'R-1'" in nr_queries[0]
     assert db.calls == [("R-1", "order_id")]
@@ -252,6 +257,110 @@ async def test_unconfigured_sources_are_skipped(monkeypatch: pytest.MonkeyPatch)
     assert sources["db"]["status"] == "skipped"
     assert "db_id_type" in sources["db"]["reason"]
     assert sources["cloudwatch"]["status"] == "ok"
+
+
+class _FakeDatadogLogs:
+    def __init__(self, page: EventPage):
+        self.page = page
+        self.calls: list[tuple] = []
+
+    async def search_logs(self, *args):
+        self.calls.append(args)
+        return self.page
+
+
+@pytest.fixture
+def _datadog_configured(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DD_API_KEY", "k")
+    monkeypatch.setenv("DD_APP_KEY", "k")
+    get_settings.cache_clear()
+
+
+@pytest.mark.usefixtures("_datadog_configured")
+async def test_datadog_logs_join_the_timeline():
+    t = NOW - timedelta(minutes=5)
+    event = {"attributes": {"timestamp": t.isoformat(), "service": "checkout", "message": "card declined"}}
+    client = _FakeDatadogLogs(EventPage([event], has_more=True, status="done"))
+    service, _, _ = _build(dd_client=client)
+    start, end = _window()
+
+    result = await service.trace_request("R-1", start, end, sources=["datadog"], dd_field="@order.id")
+
+    [entry] = result["data"]["timeline"]
+    assert (entry["source"], entry["origin"], entry["summary"]) == ("datadog", "checkout", "card declined")
+    assert entry["in_window"] is True
+    status = result["data"]["sources"]["datadog"]
+    assert status["status"] == "ok"
+    assert status["executed_query"] == '@order.id:"R-1"'
+    assert status["extra"] == {"truncated": True, "partial": False}
+    assert any("More events match" in n for n in result["data"]["notes"])
+    assert client.calls[0][0] == '@order.id:"R-1"'
+    assert client.calls[0][4] == "timestamp"  # oldest first, like the timeline
+
+
+@pytest.mark.usefixtures("_datadog_configured")
+@pytest.mark.parametrize("timed_out", [True, False])
+async def test_empty_datadog_result_is_noted_only_when_it_timed_out(timed_out):
+    client = _FakeDatadogLogs(EventPage([], status="timeout" if timed_out else "done"))
+    service, _, _ = _build(dd_client=client)
+    start, end = _window()
+
+    result = await service.trace_request("R-1", start, end, sources=["datadog"])
+
+    assert result["data"]["sources"]["datadog"]["extra"]["partial"] is timed_out
+    assert any("timed out" in n for n in result["data"]["notes"]) is timed_out
+
+
+@pytest.mark.usefixtures("_datadog_configured")
+async def test_datadog_events_cut_by_the_budget_are_noted(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DD_MAX_RESPONSE_BYTES", "50")
+    get_settings.cache_clear()
+    client = _FakeDatadogLogs(EventPage([{"attributes": {"message": "x" * 100}}], status="done"))
+    service, _, _ = _build(dd_client=client)
+    start, end = _window()
+
+    result = await service.trace_request("R-1", start, end, sources=["datadog"])
+
+    assert result["data"]["sources"]["datadog"]["extra"]["truncated"] is True
+    assert any("Response capped" in n for n in result["data"]["notes"])
+
+
+@pytest.mark.parametrize(
+    ("configured", "sources", "rejected"),
+    [(False, None, False), (True, ["cloudwatch"], False), (True, None, True), (True, ["datadog"], True)],
+)
+async def test_datadog_window_limit_applies_only_when_datadog_is_searched(
+    monkeypatch: pytest.MonkeyPatch, configured, sources, rejected
+):
+    monkeypatch.setenv("CW_MAX_WINDOW_HOURS", "720")
+    monkeypatch.setenv("NR_MAX_WINDOW_HOURS", "720")
+    monkeypatch.setenv("DD_MAX_WINDOW_HOURS", "168")
+    if configured:
+        monkeypatch.setenv("DD_API_KEY", "k")
+        monkeypatch.setenv("DD_APP_KEY", "k")
+    get_settings.cache_clear()
+    service, _, _ = _build(dd_client=_FakeDatadogLogs(EventPage([], status="done")))
+
+    result = await service.trace_request("R-1", _iso(NOW - timedelta(days=19)), _iso(NOW), sources=sources)
+
+    if rejected:
+        assert result["error"]["rule"] == "window_too_large"
+    else:
+        assert result["ok"] is True
+
+
+@pytest.mark.usefixtures("_datadog_configured")
+async def test_datadog_uses_the_default_field_and_rejects_a_bad_one():
+    client = _FakeDatadogLogs(EventPage([], status="done"))
+    service, _, _ = _build(dd_client=client)
+    start, end = _window()
+
+    await service.trace_request("R-1", start, end, sources=["datadog"])
+    assert client.calls[0][0] == '@requestId:"R-1"'
+
+    result = await service.trace_request("R-1", start, end, sources=["datadog", "cloudwatch"], dd_field="x OR *")
+    assert result["data"]["sources"]["datadog"]["error"]["rule"] == "invalid_field_name"
+    assert len(client.calls) == 1
 
 
 async def test_nothing_searchable_returns_error():
