@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A [FastMCP](https://gofastmcp.com) server exposing safe, **read-only** tools for investigating
 support tickets: schema discovery + query execution against Postgres, log/metric access
-against AWS CloudWatch, and log/event access against New Relic (NRQL). It's meant to be
+against AWS CloudWatch, log/event access against New Relic (NRQL), and log/span/metric access
+against Datadog. It's meant to be
 driven by a client model (Claude Desktop, Cursor) that writes queries in natural-language
 conversation — the server's job is to supply enough grounding context (schema, field
 discovery, a query cookbook) that the model generates correct queries, and to validate +
@@ -81,9 +82,9 @@ Paths below without a `src/` prefix are relative to that package directory.
 build a query without passing it through the guardrail first.
 
 **`src/opsinsight/service/` holds one class per source** — `DatabaseService`,
-`CloudWatchLogsService`, `CloudWatchMetricsService`, `NewRelicService`, `TicketService`
+`CloudWatchLogsService`, `CloudWatchMetricsService`, `NewRelicService`, `DatadogService`, `TicketService`
 (`service/database_service.py`, `service/cloudwatch_logs_service.py`,
-`service/cloudwatch_metrics_service.py`, `service/newrelic_service.py`), all inheriting `BaseService` (`service/base.py`) for the
+`service/cloudwatch_metrics_service.py`, `service/newrelic_service.py`, `service/datadog_service.py`), all inheriting `BaseService` (`service/base.py`) for the
 shared `Settings` handle and the `ok(data, meta)` success-envelope helper. This is where a
 tool's actual logic (validate → execute → redact → structured response) lives; error-response
 translation for that source's exception family (`SQLAlchemyError` /
@@ -155,8 +156,8 @@ imported by every tool/resource/prompt module as `from opsinsight.core.app impor
 specifically so `server.py` (which is also the entry point run via `-m`/`investigation-server`)
 never gets circularly imported — see the comment in `core/app.py` if touching this.
 
-**Registration is import-side-effect based**: `src/opsinsight/tools/__init__.py` imports the five
-tool packages (`cloudwatch`, `database`, `newrelic`, `tickets`, `trace`); each package's own `__init__.py` in
+**Registration is import-side-effect based**: `src/opsinsight/tools/__init__.py` imports the six
+tool packages (`cloudwatch`, `database`, `datadog`, `newrelic`, `tickets`, `trace`); each package's own `__init__.py` in
 turn imports every tool file in it purely for the `@mcp.tool()` decorator to run, and
 re-exports the tool function so it can also be imported as `from opsinsight.tools.<source> import
 <tool_name>`. `src/opsinsight/resources/__init__.py` does the same for `@mcp.resource()`. `server.py`
@@ -242,6 +243,17 @@ parenthesis-depth aware (`_enclosing_groups`; a repeated `SINCE`/`UNTIL` in one 
 rejected as `duplicate_time_clause`): every `LIMIT` is clamped (a subquery's
 `LIMIT MAX` included), every (sub)query's `SINCE`/`UNTIL` span is capped, and the default
 `SINCE`/outer `LIMIT` go on the top-level query, never into a subquery.
+
+**Datadog** (`DatadogService`, `integrations/datadog/`, `dd_*` tools) reads logs, APM spans and
+metrics through `DatadogClient`, injected as `client_factory`. There is no keyword blocklist on
+purpose: the client only calls fixed read endpoints. `DD_SITE` must be in `DATADOG_SITES`
+(`core/config.py`), because both keys are sent to that host; the client checks it, not `Settings`,
+so a bad value only breaks the `dd_*` tools. `/api/v1/query` reports query errors
+in an HTTP 200 body, so the client checks `status`/`error`. Redact events while their attributes
+are still nested (masking is by key) through `_redact_event`, which also masks `key:value` tags and
+flat dotted keys and keeps `SPAN_ID_FIELDS` out of the card-number mask.
+`meta.partial` / `meta.truncated` must survive any refactor: they are how the model learns a
+search was incomplete. Only `dd_describe_log_fields` and `dd_list_metrics` are cached.
 
 **HTTP transport security** lives in `core/transport_security.py` and is applied only in
 `server.run()` for the HTTP transport: `MCP_AUTH_TOKEN` bearer auth (fail closed on a non-loopback

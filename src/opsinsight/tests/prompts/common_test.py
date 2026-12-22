@@ -21,7 +21,7 @@ REQUIRED_ARGS = {
 # Tool names are `<source>_<verb>_...`; the verb keeps parameter names such as
 # `db_id_type` or `cw_field` from matching.
 _TOOL_NAME_RE = re.compile(
-    r"`((?:db|cw|nr|ticket)_(?:list|describe|sample|explain|run|search|resolve|get|filter|update)_[a-z_]+"
+    r"`((?:db|cw|nr|dd|ticket)_(?:list|describe|sample|explain|run|search|resolve|get|filter|update)_[a-z_]+"
     r"|trace_request)`"
 )
 

@@ -108,7 +108,7 @@ def _mask_card(match: re.Match[str]) -> str:
 
 
 def is_sensitive_key(name: str) -> bool:
-    lowered = name.lower()
+    lowered = name.lower().replace("-", "_")  # `x-api-key` headers too
     return lowered in PII_COLUMN_NAMES or any(part in lowered for part in SENSITIVE_KEY_PARTS)
 
 

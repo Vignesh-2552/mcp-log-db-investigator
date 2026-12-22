@@ -184,3 +184,10 @@ def test_redact_text_long_word_runs_avoid_redos():
     assert redact_text("db_password=x") == "db_password=[REDACTED_SECRET]"
     assert redact_text('"api_key": "x"') == '"api_key": "[REDACTED_SECRET]"'
     assert redact_text("Authorization: Bearer tok_12345678") == "Authorization: [REDACTED_SECRET]"
+
+
+def test_hyphenated_secret_header_names_are_sensitive():
+    from opsinsight.core.redaction import is_sensitive_key
+
+    assert all(is_sensitive_key(k) for k in ("x-api-key", "DD-API-KEY", "private-key", "phone-number"))
+    assert not is_sensitive_key("x-request-id")

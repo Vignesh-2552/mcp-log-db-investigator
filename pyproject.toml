@@ -1,7 +1,7 @@
 [project]
 name = "opsinsight-mcp"
 version = "0.4.0"
-description = "Read-only MCP server for support ticket investigation across PostgreSQL, AWS CloudWatch and New Relic"
+description = "Read-only MCP server for support ticket investigation across PostgreSQL, AWS CloudWatch, New Relic and Datadog"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

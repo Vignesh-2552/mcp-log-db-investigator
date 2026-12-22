@@ -65,6 +65,8 @@ src/opsinsight/
 │   │                            # cw_run_insights_query, cw_get_trace_events,
 │   │                            # cw_filter_events, cw_get_metric_stats
 │   ├── newrelic/                # nr_list_event_types, nr_describe_log_fields, nr_run_nrql_query
+│   ├── datadog/                 # dd_describe_log_fields, dd_search_logs, dd_search_spans,
+│   │                            # dd_list_metrics, dd_run_metrics_query
 │   ├── tickets/                 # ticket_get_issue, ticket_search_issues, ticket_list_comments
 │   └── trace/                   # trace_request (cross-source)
 ├── service/                     # Business logic — one class per source
@@ -75,6 +77,7 @@ src/opsinsight/
 │   ├── cloudwatch_logs_service.py    # CloudWatchLogsService (log groups, Insights, filter, trace)
 │   ├── cloudwatch_metrics_service.py # CloudWatchMetricsService (metric statistics)
 │   ├── cloudwatch_common.py     # aws_error_response, shared by both CloudWatch services
+│   ├── datadog_service.py       # DatadogService (injectable client factory)
 │   ├── newrelic_service.py      # NewRelicService (injectable run_nrql_fn)
 │   ├── ticket_service.py        # TicketService (injectable provider factories; never cached)
 │   ├── trace_service.py         # TraceService: runs registered TraceSources, merges timeline
@@ -91,6 +94,10 @@ src/opsinsight/
 │   │   ├── guardrail.py         # Log-group allowlist, window clamp (pure)
 │   │   ├── client.py            # boto3 Logs / Metrics clients, cached per region+creds
 │   │   ├── queries.py           # Fixed Logs Insights query text
+│   │   ├── constants.py / models.py
+│   ├── datadog/
+│   │   ├── guardrail.py         # Query checks, quoted field:"value" builder (pure)
+│   │   ├── client.py            # DatadogClient: fixed read endpoints (httpx)
 │   │   ├── constants.py / models.py
 │   └── newrelic/
 │       ├── guardrail.py         # Regex NRQL validation with literal masking (pure)
@@ -161,6 +168,7 @@ src/opsinsight/
 ├── integrations/
 │   ├── database/   guardrail_test.py, engine_test.py, introspect_test.py, queries_test.py
 │   ├── cloudwatch/ guardrail_test.py
+│   ├── datadog/    guardrail_test.py, client_test.py
 │   ├── newrelic/   guardrail_test.py, client_test.py
 │   └── tickets/    guardrail_test.py, adf_test.py, linear_client_test.py, jira_client_test.py
 ├── service/
@@ -170,6 +178,7 @@ src/opsinsight/
 │   ├── cloudwatch_logs_service_test.py
 │   ├── cloudwatch_logs_service_inventory_test.py
 │   ├── cloudwatch_metrics_service_test.py
+│   ├── datadog_service_test.py
 │   ├── newrelic_service_test.py
 │   ├── ticket_service_test.py
 │   └── trace_service_test.py
@@ -198,7 +207,7 @@ Where a test goes:
 
 ## 5. Naming conventions
 
-- **Tools:** `<source-prefix>_<verb>_<noun>` — `db_`, `cw_`, `nr_`; cross-source tools have no
+- **Tools:** `<source-prefix>_<verb>_<noun>` — `db_`, `cw_`, `nr_`, `dd_`; cross-source tools have no
   prefix (`trace_request`). File name = tool name.
 - **Inventory / grounding pairs:** each source has a `*_list_*` and a `*_describe_*` tool.
 - **Services:** `<Source>Service` in `service/<source>_service.py`; public method name matches the

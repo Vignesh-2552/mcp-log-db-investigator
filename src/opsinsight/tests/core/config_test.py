@@ -1,3 +1,5 @@
+import pytest
+
 from opsinsight.core.config import Settings
 
 
@@ -47,3 +49,15 @@ def test_server_port_from_env_file_wins_over_platform_port(monkeypatch, tmp_path
     monkeypatch.setenv("PORT", "10000")
 
     assert Settings(_env_file=env_file).server_port == 9000
+
+
+def test_dd_site_is_normalized_and_never_blocks_startup():
+    assert Settings(_env_file=None, dd_site=" US5.datadoghq.com ").dd_api_url == "https://api.us5.datadoghq.com"
+    assert Settings(_env_file=None, dd_site="").dd_site == "datadoghq.com"
+    # Also the Datadog Agent's variable, so a host may already export anything.
+    assert Settings(_env_file=None, dd_site="https://app.datadoghq.com").dd_configured is False
+
+
+def test_dd_default_window_must_fit_the_max():
+    with pytest.raises(ValueError, match="DD_DEFAULT_WINDOW_HOURS"):
+        Settings(_env_file=None, dd_default_window_hours=48, dd_max_window_hours=24)

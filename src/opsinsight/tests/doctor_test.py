@@ -14,6 +14,7 @@ from opsinsight.doctor import (
     CheckStatus,
     _default_logs_client_factory,
     check_cloudwatch,
+    check_datadog,
     check_newrelic,
     check_postgres,
     check_server_security,
@@ -322,6 +323,42 @@ class TestCheckCloudWatch:
         assert result.status == CheckStatus.SKIPPED
         assert "CLOUDWATCH_SECRET_ACCESS_KEY" in result.message
         assert "CLOUDWATCH_REGION" in result.message
+
+
+# ---------------------------------------------------------------------------
+# check_datadog
+# ---------------------------------------------------------------------------
+
+
+DD_KEYS = {"dd_api_key": SecretStr("dd-api-secret"), "dd_app_key": SecretStr("dd-app-secret")}
+
+
+class TestCheckDatadog:
+    async def test_pass(self):
+        async def probe(settings: Settings) -> None:
+            return None
+
+        result = await check_datadog(_settings(**DD_KEYS, dd_site="datadoghq.eu"), probe=probe)
+
+        assert result.status == CheckStatus.PASS
+        assert "datadoghq.eu" in result.message
+
+    async def test_fail_masks_both_keys(self):
+        async def probe(settings: Settings) -> None:
+            raise ConnectionError("bad header dd-api-secret / dd-app-secret")
+
+        result = await check_datadog(_settings(**DD_KEYS), probe=probe)
+
+        assert result.status == CheckStatus.FAIL
+        assert "dd-api-secret" not in result.message
+        assert "dd-app-secret" not in result.message
+
+    async def test_skip_names_the_missing_key(self):
+        result = await check_datadog(_settings(dd_api_key=SecretStr("k")))
+
+        assert result.status == CheckStatus.SKIPPED
+        assert "DD_APP_KEY" in result.message
+        assert "DD_API_KEY" not in result.message
 
 
 # ---------------------------------------------------------------------------

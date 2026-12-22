@@ -252,6 +252,48 @@
     SELECT average(duration), max(duration), count(*) FROM Span WHERE category = 'http' AND entity.name = 'checkout-svc' FACET name SINCE 4 hours ago LIMIT 20
   notes: Use when `externalDuration` dominates a transaction's latency, to find which downstream service is slow.
 
+- id: dd-errors-for-service
+  title: "Datadog logs: recent errors for one service"
+  kind: datadog-logs
+  query: |
+    service:checkout env:prod status:error
+  notes: Run with `dd_search_logs`. Reserved fields (`service`, `status`, `host`) and tags (`env`) take no `@`. Pass the time range as `start`/`end`, never inside the query.
+
+- id: dd-logs-by-request-id
+  title: "Datadog logs: every line for one request id"
+  kind: datadog-logs
+  query: |
+    @requestId:"req-9f2c1a2b3c4d"
+  notes: Run with `dd_search_logs` and `order="oldest"`. Log attributes need the `@`, and names are case-sensitive, so take the real one from `dd_describe_log_fields` (`correlation_id_candidates`). If the id is only in the message text, search for it bare, in quotes and without a field name.
+
+- id: dd-logs-http-5xx
+  title: "Datadog logs: HTTP 5xx, excluding health checks"
+  kind: datadog-logs
+  query: |
+    service:checkout @http.status_code:[500 TO 599] -@http.url_details.path:"/health"
+  notes: Run with `dd_search_logs`. Range filters only work on attributes indexed as numeric facets; if this returns nothing, try one exact value such as `@http.status_code:500`.
+
+- id: dd-spans-for-trace
+  title: "Datadog APM: all spans of one trace"
+  kind: datadog-spans
+  query: |
+    trace_id:0af7651916cd43dd8448eb211c80319c
+  notes: Run with `dd_search_spans` and `order="oldest"`. Compare `duration_ms` by `service` and `resource_name` to see where the time went; a parent span's duration includes its children.
+
+- id: dd-spans-errors
+  title: "Datadog APM: failed spans for a service"
+  kind: datadog-spans
+  query: |
+    service:checkout env:prod status:error
+  notes: Run with `dd_search_spans`, then follow a row's `trace_id` with the query above.
+
+- id: dd-metric-by-host
+  title: "Datadog metrics: CPU by host during an incident"
+  kind: datadog-metrics
+  query: |
+    avg:system.cpu.user{service:checkout} by {host}
+  notes: Run with `dd_run_metrics_query`. Metric queries use `{tag:value}` filters, not log search syntax. Find the metric name with `dd_list_metrics` first.
+
 - id: cw-rds-saturation-metrics
   title: "CloudWatch metrics: RDS saturation during a latency spike"
   kind: workflow

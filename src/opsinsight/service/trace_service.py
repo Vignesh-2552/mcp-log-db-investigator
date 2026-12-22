@@ -51,6 +51,7 @@ class TraceService(BaseService):
         cw_field: str | None = None,
         nr_event_type: str | None = None,
         nr_field: str | None = None,
+        dd_field: str | None = None,
         db_id_type: str | None = None,
         limit: int = 200,
     ) -> dict:
@@ -66,12 +67,18 @@ class TraceService(BaseService):
                 message=f"Unknown source(s): {', '.join(unknown)}.",
                 allowed=known,
             ).to_response()
+        defaults = [settings.cw_default_window_hours, settings.nr_default_window_hours]
+        maximums = [settings.cw_max_window_hours, settings.nr_max_window_hours]
+        if settings.dd_configured and "datadog" in requested:
+            # Only when it will be searched, so its limits can't narrow other sources' traces.
+            defaults.append(settings.dd_default_window_hours)
+            maximums.append(settings.dd_max_window_hours)
         try:
             start_dt, end_dt = clamp_window(
                 start,
                 end,
-                min(settings.cw_default_window_hours, settings.nr_default_window_hours),
-                min(settings.cw_max_window_hours, settings.nr_max_window_hours),
+                min(defaults),
+                min(maximums),
             )
         except ToolError as e:
             return e.to_response()
@@ -85,6 +92,7 @@ class TraceService(BaseService):
             cw_field=cw_field,
             nr_event_type=nr_event_type,
             nr_field=nr_field,
+            dd_field=dd_field,
             db_id_type=db_id_type,
         )
 

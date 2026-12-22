@@ -5,6 +5,7 @@ from opsinsight.core.container import Container, get_container, reset_container
 from opsinsight.service.cloudwatch_logs_service import CloudWatchLogsService
 from opsinsight.service.cloudwatch_metrics_service import CloudWatchMetricsService
 from opsinsight.service.database_service import DatabaseService
+from opsinsight.service.datadog_service import DatadogService
 from opsinsight.service.newrelic_service import NewRelicService
 
 
@@ -34,6 +35,7 @@ def test_container_caches_each_service_instance():
     assert container.cloudwatch_logs_service is container.cloudwatch_logs_service
     assert container.cloudwatch_metrics_service is container.cloudwatch_metrics_service
     assert container.newrelic_service is container.newrelic_service
+    assert container.datadog_service is container.datadog_service
 
 
 def test_container_builds_the_expected_service_types():
@@ -42,6 +44,7 @@ def test_container_builds_the_expected_service_types():
     assert isinstance(container.cloudwatch_logs_service, CloudWatchLogsService)
     assert isinstance(container.cloudwatch_metrics_service, CloudWatchMetricsService)
     assert isinstance(container.newrelic_service, NewRelicService)
+    assert isinstance(container.datadog_service, DatadogService)
 
 
 def test_container_uses_get_settings_by_default():
@@ -72,6 +75,7 @@ def test_services_share_one_response_cache():
     assert container.database_service._cache is container.response_cache
     assert container.cloudwatch_logs_service._cache is container.response_cache
     assert container.newrelic_service._cache is container.response_cache
+    assert container.datadog_service._cache is container.response_cache
 
 
 def test_cache_backend_none_disables_caching():

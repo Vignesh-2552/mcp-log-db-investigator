@@ -26,6 +26,11 @@ Latency threshold: {threshold_ms} ms (New Relic `duration` is in seconds, so use
 {INVESTIGATION_RULES}
 ## Steps
 
+These steps use New Relic. If the service reports to Datadog instead, do steps 1, 2 and 4
+with `dd_search_spans` (filter on `service` and `resource_name`, compare `duration_ms`
+across the spans of a slow `trace_id`) and take latency trends from `dd_list_metrics` →
+`dd_run_metrics_query`. A span search is a sample, so never quote percentiles from it.
+
 1. **Find the transaction.** Confirm the `Transaction` event type exists with
    `nr_list_event_types`. If you were given a URL path rather than a transaction name,
    find the matching `name` with a `FACET name` query filtered on `request.uri`, then

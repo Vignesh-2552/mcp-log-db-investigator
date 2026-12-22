@@ -47,6 +47,7 @@ def services(monkeypatch: pytest.MonkeyPatch):
         "cloudwatch_logs_service": _Recorder(is_async=False),
         "cloudwatch_metrics_service": _Recorder(is_async=False),
         "newrelic_service": _Recorder(is_async=True),
+        "datadog_service": _Recorder(is_async=True),
         "trace_service": _Recorder(is_async=True),
         "ticket_service": _Recorder(is_async=True),
     }
@@ -87,10 +88,19 @@ CASES = [
      "describe_log_fields", ("Log", 2), {}),
     ("nr_run_nrql_query", {"query": "SELECT * FROM Log", "limit": 7}, "newrelic_service",
      "run_nrql_query", ("SELECT * FROM Log", 7), {}),
+    ("dd_describe_log_fields", {"query": "service:a", "hours": 2}, "datadog_service", "describe_log_fields",
+     ("service:a", 2), {}),
+    ("dd_search_logs", {"query": "*", "start": "s", "end": "e", "limit": 5, "order": "oldest"}, "datadog_service",
+     "search_logs", ("*", "s", "e", 5, "oldest"), {}),
+    ("dd_search_spans", {"query": "service:a", "start": "s", "end": "e"}, "datadog_service", "search_spans",
+     ("service:a", "s", "e", 100, "newest"), {}),
+    ("dd_list_metrics", {"contains": "cpu", "hours": 3}, "datadog_service", "list_metrics", ("cpu", 3), {}),
+    ("dd_run_metrics_query", {"query": "avg:m{*}", "start": "s", "end": "e"}, "datadog_service",
+     "run_metrics_query", ("avg:m{*}", "s", "e"), {}),
     ("trace_request", {"value": "r1", "sources": ["db"], "db_id_type": "order_id"}, "trace_service",
      "trace_request", ("r1",),
      {"start": None, "end": None, "sources": ["db"], "cw_log_groups": None, "cw_field": None,
-      "nr_event_type": None, "nr_field": None, "db_id_type": "order_id", "limit": 200}),
+      "nr_event_type": None, "nr_field": None, "dd_field": None, "db_id_type": "order_id", "limit": 200}),
     ("ticket_get_issue", {"ticket_id": "ENG-1", "provider": "linear", "include_comments": True},
      "ticket_service", "get_ticket", ("ENG-1", "linear", True), {}),
     ("ticket_search_issues", {"query": "checkout", "limit": 5}, "ticket_service", "search_tickets",
@@ -161,6 +171,19 @@ def test_cookbook_nrql_entries_pass_the_guardrail():
     assert nrql
     for entry in nrql:
         enforce_nrql_window(validate_nrql(entry["query"], max_rows=100), default_hours=24, max_hours=168)
+
+
+def test_cookbook_datadog_entries_pass_the_guardrail():
+    import yaml
+
+    from opsinsight.integrations.datadog.guardrail import validate_query
+    from opsinsight.resources.cookbook import _COOKBOOK_PATH
+
+    entries = yaml.safe_load(_COOKBOOK_PATH.read_text(encoding="utf-8"))
+    datadog = [e for e in entries if e["kind"].startswith("datadog")]
+    assert datadog
+    for entry in datadog:
+        validate_query(entry["query"], "hint")
 
 
 async def test_log_groups_resource_reuses_the_list_tool(services):

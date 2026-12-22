@@ -6,6 +6,20 @@ from typing import Literal
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Every Datadog site; the API host is always `api.<site>`. A fixed list because
+# both keys are sent to that host: a typo in DD_SITE must not send them elsewhere.
+DATADOG_SITES = (
+    "datadoghq.com",
+    "us3.datadoghq.com",
+    "us5.datadoghq.com",
+    "datadoghq.eu",
+    "ap1.datadoghq.com",
+    "ap2.datadoghq.com",
+    "uk1.datadoghq.com",
+    "ddog-gov.com",
+    "us2.ddog-gov.com",
+)
+
 _LEGACY_AWS_ENV_VARS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION")
 
 
@@ -63,6 +77,17 @@ class Settings(BaseSettings):
     # Cap on the serialized size of rows one NRQL call returns.
     nr_max_response_bytes: int = Field(1_000_000, ge=1)
 
+    # Datadog (logs, APM spans, metrics). Both keys are required: the API key
+    # identifies the org, the application key carries the read permissions.
+    dd_api_key: SecretStr | None = None
+    dd_app_key: SecretStr | None = None
+    dd_site: str = "datadoghq.com"
+    dd_max_window_hours: int = Field(168, ge=1)
+    dd_default_window_hours: int = Field(24, ge=1)
+    # Logs/spans per search, metric names per listing, series per metrics query.
+    dd_max_rows: int = Field(500, ge=1, le=1000)
+    dd_max_response_bytes: int = Field(1_000_000, ge=1)
+
     # Ticket systems (Linear / Jira Cloud). Read tools only in this release.
     # auto: whichever one provider is configured; both or neither -> error
     # unless the call passes `provider`.
@@ -84,6 +109,8 @@ class Settings(BaseSettings):
     trace_cw_field: str = "requestId"
     trace_nr_event_type: str = "Log"
     trace_nr_field: str = "requestId"
+    # Datadog search field: attributes take an @ prefix, reserved fields don't.
+    trace_dd_field: str = "@requestId"
     # DB column / id type to search (e.g. "order_id"); empty -> DB is skipped
     # unless the call passes db_id_type.
     trace_db_id_type: str = ""
@@ -140,7 +167,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _default_windows_within_max(self) -> "Settings":
-        for source in ("cw", "nr"):
+        for source in ("cw", "nr", "dd"):
             default = getattr(self, f"{source}_default_window_hours")
             maximum = getattr(self, f"{source}_max_window_hours")
             if default > maximum:
@@ -148,6 +175,12 @@ class Settings(BaseSettings):
                     f"{source.upper()}_DEFAULT_WINDOW_HOURS ({default}) exceeds "
                     f"{source.upper()}_MAX_WINDOW_HOURS ({maximum})."
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _normalize_dd_site(self) -> "Settings":
+        # DatadogClient rejects unknown sites before sending the keys anywhere.
+        self.dd_site = self.dd_site.strip().lower() or DATADOG_SITES[0]
         return self
 
     @model_validator(mode="after")
@@ -265,6 +298,14 @@ class Settings(BaseSettings):
             and self.jira_api_token
             and self.jira_api_token.get_secret_value()
         )
+
+    @property
+    def dd_configured(self) -> bool:
+        return all(key and key.get_secret_value().strip() for key in (self.dd_api_key, self.dd_app_key))
+
+    @property
+    def dd_api_url(self) -> str:
+        return f"https://api.{self.dd_site}"
 
     @property
     def new_relic_graphql_url(self) -> str:

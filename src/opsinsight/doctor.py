@@ -2,7 +2,7 @@
 
 Validates environment variables, network connectivity, authentication
 credentials, and safety guarantees (read-only enforcement, PII redaction)
-across all three observability pillars without booting the full MCP server.
+across every configured data source without booting the full MCP server.
 """
 
 from __future__ import annotations
@@ -125,6 +125,11 @@ def sanitize_error(message: str, settings: Settings | None = None) -> str:
             key = settings.new_relic_api_key.get_secret_value()
             if key and key in cleaned:
                 cleaned = cleaned.replace(key, mask_key(key))
+
+        for dd_key in (settings.dd_api_key, settings.dd_app_key):
+            # Stripped, because that is the form the client sends.
+            if dd_key and (key := dd_key.get_secret_value().strip()):
+                cleaned = cleaned.replace(key, "[REDACTED_SECRET]")
 
         if settings.linear_api_key:
             key = settings.linear_api_key.get_secret_value()
@@ -389,6 +394,57 @@ async def check_newrelic(
     )
 
 
+# ---- Datadog ---------------------------------------------------------------
+
+async def _default_dd_probe(settings: Settings) -> None:
+    """A one-row log search. Datadog's /api/v1/validate only checks the API
+    key, so it would pass with a bad application key."""
+    from datetime import UTC, datetime, timedelta
+
+    from opsinsight.integrations.datadog.client import DatadogClient
+
+    now = datetime.now(UTC)
+    await DatadogClient(settings).search_logs("*", now - timedelta(minutes=5), now, 1, "-timestamp")
+
+
+async def check_datadog(
+    settings: Settings,
+    *,
+    probe: Callable[[Settings], Awaitable[None]] | None = None,
+    timeout: float = 10.0,
+) -> CheckResult:
+    """Validate both Datadog keys, the site, and log read permission."""
+    if not settings.dd_configured:
+        missing = [
+            name
+            for name, key in (("DD_API_KEY", settings.dd_api_key), ("DD_APP_KEY", settings.dd_app_key))
+            if not key or not key.get_secret_value().strip()
+        ]
+        return CheckResult(
+            name="Datadog",
+            status=CheckStatus.SKIPPED,
+            message=f"Not configured ({', '.join(missing)} not set)",
+        )
+
+    t0 = time.perf_counter()
+    try:
+        await asyncio.wait_for((probe or _default_dd_probe)(settings), timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 — diagnostic: catch-all is intentional
+        return CheckResult(
+            name="Datadog",
+            status=CheckStatus.FAIL,
+            latency_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+            message=f"{type(exc).__name__}: {sanitize_error(str(exc), settings)}",
+            error=type(exc).__name__,
+        )
+    return CheckResult(
+        name="Datadog",
+        status=CheckStatus.PASS,
+        latency_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+        message=f"API and application keys accepted, logs readable (Site: {settings.dd_site})",
+    )
+
+
 # ---- Server & Security Sanity Check --------------------------------------
 
 def check_server_security(settings: Settings) -> CheckResult:
@@ -539,6 +595,7 @@ async def run_doctor(settings: Settings | None = None) -> int:
     results.append(await check_postgres(settings))
     results.append(await check_cloudwatch(settings))
     results.append(await check_newrelic(settings))
+    results.append(await check_datadog(settings))
     results.append(check_server_security(settings))
     results.append(check_cache(settings))
 

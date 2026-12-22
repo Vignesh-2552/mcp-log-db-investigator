@@ -27,6 +27,7 @@ Build an **MCP (Model Context Protocol) server** using **FastMCP** that exposes 
 - **Database access** — schema discovery + query execution against Postgres.
 - **CloudWatch access** — log group discovery + Logs Insights / FilterLogEvents / metrics.
 - **New Relic access** — event-type discovery + NRQL execution via NerdGraph.
+- **Datadog access** — log and APM span search, field discovery, metric listing and queries.
 
 The server is connected to **Cursor** and/or **Claude Desktop**, so the engineer can investigate a ticket in natural language, and the model drives the tools to gather evidence and produce a root-cause summary.
 
@@ -167,6 +168,16 @@ There is **no application-level table allowlist**. Any table the dedicated read-
 | `nr_describe_log_fields` | `event_type: str = "Log"`, `hours: int = 1` | `keyset()` fields + likely trace/correlation-id attributes | Grounding tool; guessing NR attribute names is the #1 cause of empty results |
 | `nr_run_nrql_query` | `query: str`, `limit: int = 100` | rows, executed query, NerdGraph metadata | **Validated** — see §6.3. `LIMIT` injected/clamped; `SINCE`/`UNTIL` window capped. |
 
+### 4.3c Datadog Tools
+
+| Tool | Arguments | Returns | Notes |
+|---|---|---|---|
+| `dd_describe_log_fields` | `query: str = "*"`, `hours: int = 1` | field names (attributes with `@`), tag keys, correlation-id candidates | Grounding tool. Datadog has no `keyset()` equivalent, so it samples the 100 newest matching logs. |
+| `dd_search_logs` | `query`, `start?`, `end?`, `limit: int = 100`, `order` | log rows | See §6.3b |
+| `dd_search_spans` | `query`, `start?`, `end?`, `limit: int = 100`, `order` | span rows with `duration_ms` | Retained spans only |
+| `dd_list_metrics` | `contains?`, `hours: int = 24` | active metric names | Run before `dd_run_metrics_query` |
+| `dd_run_metrics_query` | `query`, `start?`, `end?` | series with min/max/avg and points | An error in an HTTP 200 body is reported as `metrics_query_error` |
+
 ### 4.3b Ticket Tools (Linear / Jira Cloud)
 
 | Tool | Arguments | Returns | Notes |
@@ -187,7 +198,7 @@ are **not** implemented.
 
 | Tool | Arguments | Returns | Notes |
 |---|---|---|---|
-| `trace_request` | `value`, `start?`, `end?`, `sources?`, `cw_log_groups?`, `cw_field?`, `nr_event_type?`, `nr_field?`, `db_id_type?`, `limit: int = 200` | one merged timeline (oldest first, each event tagged `source`/`origin`/`in_window`), `undated` DB rows, per-source status + executed query | `TraceService` runs the registered `TraceSource` adapters (`service/trace_sources.py`, one per source, each wrapping that source's service) in parallel (`asyncio.gather`, CloudWatch in a thread), each under `TRACE_SOURCE_TIMEOUT_S`. Every query still goes through its source's guardrail/redaction. A failed/timed-out source is reported in `data.sources`; the call only fails when every searched source failed. One CloudWatch Insights query covers all log groups. DB rows are **not** window-filtered (`in_window` flags them); each matched table returns at most `limit` rows, newest first when it has a timestamp column. Capped at `TRACE_MAX_EVENTS` / `TRACE_MAX_RESPONSE_BYTES`, filled with in-window events first (earliest first), then undated rows, then out-of-window rows, so old DB rows can't push the window's logs out. A CloudWatch query still running when polling ends, or when the source times out, is stopped. `executed_query` is reported for failed and timed-out sources too, and for the DB (one statement per matched table). |
+| `trace_request` | `value`, `start?`, `end?`, `sources?`, `cw_log_groups?`, `cw_field?`, `nr_event_type?`, `nr_field?`, `dd_field?`, `db_id_type?`, `limit: int = 200` | one merged timeline (oldest first, each event tagged `source`/`origin`/`in_window`), `undated` DB rows, per-source status + executed query | `TraceService` runs the registered `TraceSource` adapters (`service/trace_sources.py`, one per source, each wrapping that source's service) in parallel (`asyncio.gather`, CloudWatch in a thread), each under `TRACE_SOURCE_TIMEOUT_S`. Every query still goes through its source's guardrail/redaction. A failed/timed-out source is reported in `data.sources`; the call only fails when every searched source failed. One CloudWatch Insights query covers all log groups. DB rows are **not** window-filtered (`in_window` flags them); each matched table returns at most `limit` rows, newest first when it has a timestamp column. Capped at `TRACE_MAX_EVENTS` / `TRACE_MAX_RESPONSE_BYTES`, filled with in-window events first (earliest first), then undated rows, then out-of-window rows, so old DB rows can't push the window's logs out. A CloudWatch query still running when polling ends, or when the source times out, is stopped. `executed_query` is reported for failed and timed-out sources too, and for the DB (one statement per matched table). |
 
 ### 4.4 Resources
 
@@ -317,6 +328,15 @@ NRQL has no AST parser comparable to sqlglot, so the guardrail is regex-based (`
 
 This is a first line of defence, not as rigorous as the SQL guardrail. It is good enough because the NerdGraph `nrql` field itself only accepts queries, not mutations (alert creation etc. go through other GraphQL operations). Credentials: `NEW_RELIC_API_KEY` (user key, `NRAK-...`) + `NEW_RELIC_ACCOUNT_ID`; region `us` or `eu` selects the GraphQL endpoint.
 
+### 6.3b Datadog
+
+- **No keyword blocklist.** The client only calls four fixed read endpoints, and neither search syntax nor metric queries can write, so blocking words like `delete` would only break legitimate log searches. The guardrail (`integrations/datadog/guardrail.py`) checks for empty, oversized and multi-line queries.
+- **Window.** `start`/`end` are separate arguments, capped at `DD_MAX_WINDOW_HOURS`; the query text can't widen them.
+- **Fixed hosts.** Both keys are sent to `api.<DD_SITE>`, so the client refuses a `DD_SITE` that is not a known Datadog site (only the `dd_*` tools fail; the server still starts).
+- **`trace_request`.** `dd_field` must match a field-name regex; the value is quoted with `\`/`"` escaped and control characters rejected.
+- **Redaction.** Masking works by key, so attributes stay nested, and flat dotted keys (`usr.phone`) and `key:value` tags are masked too. `trace_id`, `span_id` and `parent_id` (at any depth, e.g. `dd.trace_id` in logs) are exempt when they look like tracer ids, since about 1 in 10 long decimal ids passes the card-number checksum.
+- **Errors.** 401/403 name the missing permission. Connection errors report only the exception type, because httpx can echo a malformed key header.
+
 ### 6.3a Ticket Systems
 
 - **Read-only.** The Linear client sends only GraphQL queries (no mutations); the Jira client
@@ -401,6 +421,14 @@ NEW_RELIC_REGION=us
 NR_MAX_WINDOW_HOURS=168
 NR_DEFAULT_WINDOW_HOURS=24
 NR_MAX_ROWS=500
+
+# Datadog — both keys required
+DD_API_KEY=
+DD_APP_KEY=
+DD_SITE=datadoghq.com
+DD_MAX_WINDOW_HOURS=168
+DD_DEFAULT_WINDOW_HOURS=24
+DD_MAX_ROWS=500
 
 # Tickets (Linear and/or Jira Cloud) — read-only ticket_* tools
 TICKET_PROVIDER=auto          # linear | jira | auto (the one configured)
